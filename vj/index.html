@@ -25,6 +25,7 @@
       <div id="xlayer"></div>
       <canvas id="aerofx"></canvas>
       <div id="marqs"></div>
+      <div id="startmenu" class="xp-startmenu" hidden></div>
       <div id="taskbar" class="xp-taskbar">
         <div class="xp-start"><img src="../assets/logo-flag.svg">start</div>
         <div id="tasks"></div>
@@ -59,7 +60,8 @@
   <div class="xp-titlebar"><img class="icon" src="../assets/icon-settings.svg"><span class="xp-title">VJ Control Panel</span>
     <div class="xp-controls"><span class="xp-btn-ctl close" id="pclose" title="Hide (H)"><img src="../assets/ctl-close.svg" width="13"></span></div></div>
   <div class="pbody">
-    <fieldset><legend>Audio input</legend>
+    <div class="row"><button class="xp-button" id="todesk" style="flex:1;height:28px"><b>⇱ Put controls on the desktop (K)</b></button></div>
+    <fieldset id="fs-audio"><legend>Audio input</legend>
       <div class="row">
         <button class="xp-button" data-src="demo" title="Take some time — glaciære">Demo 1</button>
         <button class="xp-button" data-src="demo2" title="Last beach party of the summer — glaciære">Demo 2</button>
@@ -79,7 +81,7 @@
         <label><input type="checkbox" id="autobpm"> Auto BPM</label><b id="bpm"></b></div>
     </fieldset>
 
-    <fieldset><legend>Windows</legend>
+    <fieldset id="fs-windows"><legend>Windows</legend>
       <div class="row"><span class="l">Windows</span><input type="range" id="nwin" min="1" max="9" step="1"><span class="v" id="nwinv"></span></div>
       <div class="row"><span class="l">Layout</span><select id="layout" class="grow"></select></div>
       <div class="row"><span class="l">"Bar" fires every</span><select id="barevery"><option>1</option><option>2</option><option>4</option><option>8</option></select> bars</div>
@@ -88,29 +90,29 @@
       <div style="color:#666">Right-click a window to cycle its content. Drop a video on a window to put it there. Double-click a title bar to maximize it.</div>
     </fieldset>
 
-    <fieldset><legend>Videos</legend>
+    <fieldset id="fs-media"><legend>Videos</legend>
       <div class="row"><button class="xp-button" id="addvid">Add videos…</button><button class="xp-button" id="cam">Webcam</button><button class="xp-button" id="screen">Share screen/tab</button></div>
       <div style="color:#666">Share this tab (or the pop-out window) and show it in a window for the Zoom-style infinite mirror. The <b>Screen Mirror</b> content does a similar tunnel with no sharing.</div>
       <div id="vids"></div>
       <div style="color:#666">Or drag video files anywhere onto the page.</div>
     </fieldset>
 
-    <fieldset><legend>Frutiger Aero</legend>
+    <fieldset id="fs-aero"><legend>Frutiger Aero</legend>
       <div class="row"><button class="xp-button" id="aeropreset">✨ Go full Aero</button><button class="xp-button" id="dolphinbtn">🐬 Dolphin (D)</button><button class="xp-button" id="burstbtn">🫧 Bubbles (U)</button></div>
       <div class="row"><span class="l">Theme (A)</span><select id="theme" class="grow"><option value="luna">XP Luna</option><option value="aero">Aero glass</option></select></div>
       <div class="row"><span class="l">Wallpaper</span><select id="wall" class="grow"><option value="bliss">Bliss</option><option value="aqua">Aqua ocean (animated)</option><option value="meadow">Meadow sky (animated)</option></select></div>
       <div class="row"><span class="l">Ambient bubbles</span><input type="range" id="bubbles" min="0" max="1" step="0.05"></div>
     </fieldset>
 
-    <fieldset><legend>Triggers (transient → action)</legend>
+    <fieldset id="fs-trig"><legend>Triggers (transient → action)</legend>
       <table class="mx" id="mx"></table>
     </fieldset>
 
-    <fieldset><legend>Modulation (band → parameter)</legend>
+    <fieldset id="fs-mods"><legend>Modulation (band → parameter)</legend>
       <table class="mx md" id="mods"></table>
     </fieldset>
 
-    <fieldset><legend>Scene</legend>
+    <fieldset id="fs-scene"><legend>Scene</legend>
       <div class="row"><label><input type="checkbox" id="manualc"> <b>Manual: use my mouse (M)</b></label></div>
       <div style="color:#666">Hides the auto cursors and pauses layout changes. Drag title bars, resize from edges, double-click desktop icons, use the taskbar and Start.</div>
       <div class="row"><span class="l">Cursors</span><input type="range" id="ncur" min="0" max="24" step="1"><span class="v" id="ncurv"></span></div>
@@ -123,17 +125,17 @@
       <div class="row"><button class="xp-button" id="popout">Pop out output (P)</button><button class="xp-button" id="fs">Fullscreen (F)</button></div>
     </fieldset>
 
-    <fieldset><legend>Presets</legend>
+    <fieldset id="fs-presets"><legend>Presets</legend>
       <div class="row presets" id="presets"></div>
       <div style="color:#666">Click to load, Shift+click to save.</div>
     </fieldset>
 
-    <fieldset><legend>Keys</legend>
+    <fieldset id="fs-keys"><legend>Keys</legend>
       <div class="keys">
-        <div><b>H</b> hide panel</div><div><b>F</b> fullscreen</div><div><b>P</b> pop out</div><div><b>T</b> tap tempo</div>
+        <div><b>F</b> fullscreen</div><div><b>P</b> pop out</div><div><b>T</b> tap tempo</div>
         <div><b>Y</b> beat 1 now</div><div><b>1–8</b> layouts</div><div><b>L</b> next layout</div><div><b>[ ]</b> windows −/+</div>
         <div><b>R</b> randomize</div><div><b>Q W E</b> fake kick/snare/hat</div><div><b>Space</b> flash</div><div><b>B</b> blackout</div>
-        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>A</b> Aero theme</div>
+        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>H</b> hide panel / utilities</div>
       </div>
     </fieldset>
   </div>

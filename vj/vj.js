@@ -16,9 +16,13 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 // Cache every stage element now: after a pop-out they live in another document.
 const D = {};
-for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'splash', 'clock', 'traybpm', 'splashmsg', 'filewarn', 'xlayer', 'aerobg', 'aerofx'])
+for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'splash', 'clock', 'traybpm', 'splashmsg', 'filewarn', 'xlayer', 'aerobg', 'aerofx', 'startmenu'])
   D[id] = document.getElementById(id);
-const $ = id => document.getElementById(id); // panel-only lookups
+// Controls can live in the side panel or inside the stage (utility windows), possibly in the pop-out document.
+const PBODY = document.querySelector('#panel .pbody');
+const $ = id => PBODY.querySelector('#' + id) || D.stage.querySelector('#' + id) || document.getElementById(id);
+const QA = sel => [...PBODY.querySelectorAll(sel), ...D.stage.querySelectorAll(sel)];
+const Q1 = sel => QA(sel)[0];
 let host = D.view, outWin = null, stageScale = 1;
 
 // ---------- settings ----------
@@ -43,7 +47,7 @@ const defaults = () => ({
   contents: ['spectrum', 'milk', 'scope', 'fire', 'radial', 'plasma', 'stars', 'waterfall', 'mystify'],
   mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
   matrix: { kick: ['pulse', 'folder', 'shake'], snare: ['focus', 'click', 'glitch'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
-  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0,
+  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, ctlMode: 'panel',
 });
 function merge(d, s) {
   const o = { ...d, ...s, mods: { ...d.mods }, matrix: { ...d.matrix, ...(s.matrix || {}) }, sens: { ...d.sens, ...(s.sens || {}) } };
@@ -116,6 +120,8 @@ function handleFiles(files, target) {
 
 // ---------- windows ----------
 const wins = [];
+// zTop: visual windows (beat actions raise these). uz: utilities/Explorer/Start, always above visuals and dolphins.
+let uz = 200000;
 let T = 0, zTop = 10, active = 0, rot = 0, solo = null, ringTurn = 0, layoutSeed = 1;
 function mkWin(i) {
   const el = mk('div', 'xp-window vjwin', `<div class="xp-titlebar"><img class="icon"><span class="xp-title"></span>
@@ -144,7 +150,8 @@ function setContent(w, k) {
   S.contents[w.i] = k; save(); updateTasks(); syncSlots();
 }
 function updateTasks() {
-  D.tasks.innerHTML = wins.map((w, i) => { const inf = contentInfo(w.content); return `<div class="xp-task${i === active && !w.min ? ' active' : ''}${w.min ? ' min' : ''}" data-i="${i}"><img src="${AS(inf.icon)}">${esc(inf.name)}</div>`; }).join('');
+  D.tasks.innerHTML = wins.map((w, i) => { const inf = contentInfo(w.content); return `<div class="xp-task${i === active && !w.min ? ' active' : ''}${w.min ? ' min' : ''}" data-i="${i}"><img src="${AS(inf.icon)}">${esc(inf.name)}</div>`; }).join('')
+    + Object.entries(UTILS).filter(([, u]) => u.open).map(([k, u]) => `<div class="xp-task util${u.min ? ' min' : ''}" data-u="${k}"><img src="${AS(u.icon)}">${u.title}</div>`).join('');
 }
 
 // ---------- direct manipulation (your own mouse) ----------
@@ -227,7 +234,9 @@ const FOLDERS = {
   root: { title: 'My Computer', icon: 'icon-computer', items: () => [
     { icon: 'icon-folder', label: 'Visualizations', go: 'viz' }, { icon: 'icon-folder-pictures', label: 'My Videos', go: 'videos' },
     { icon: 'icon-folder-music', label: 'My Music', go: 'music' }, { icon: 'icon-recycle', label: 'Recycle Bin', go: 'bin' },
-    { icon: 'icon-settings', label: 'VJ Control Panel', run: () => toggleUI(true) }] },
+    { icon: 'icon-settings', label: 'VJ Control Panel', go: 'cp' }] },
+  cp: { title: 'VJ Control Panel', icon: 'icon-settings', items: () => [...Object.entries(UTILS).map(([k, u]) => ({ icon: u.icon, label: u.title, run: () => openUtil(k) })),
+    { icon: 'icon-logoff', label: 'Use the side panel instead', run: () => setCtlMode('panel') }] },
   viz: { title: 'Visualizations', icon: 'icon-folder-open', items: () => VIZ_KEYS.map(k => ({ icon: VIZ[k].icon, label: VIZ[k].name, run: () => openContent(k) })) },
   videos: { title: 'My Videos', icon: 'icon-folder-pictures', items: () => [
     ...media.map(m => ({ icon: 'icon-image', label: m.name, run: () => openContent(m.key) })),
@@ -256,7 +265,7 @@ function applyExRect() { const r = EX.rect; Object.assign(EX.el.style, { transfo
 function openExplorer(path = 'root') {
   if (!EX.el) {
     EX.el = mk('div', 'xp-window xwin'); D.xlayer.append(EX.el);
-    attachDrag(EX.el, () => EX.rect, r => { EX.rect = r; EX.max = null; applyExRect(); }, () => (EX.el.style.zIndex = ++zTop));
+    attachDrag(EX.el, () => EX.rect, r => { EX.rect = r; EX.max = null; applyExRect(); }, () => (EX.el.style.zIndex = ++uz));
     EX.el.addEventListener('click', e => {
       const c = e.target.closest('[data-ctl]')?.dataset.ctl;
       if (c === 'close' || c === 'min') { EX.el.style.display = 'none'; EX.open = false; }
@@ -273,7 +282,7 @@ function openExplorer(path = 'root') {
   }
   if (EX.path !== path) { EX.back = path === 'root' ? [] : ['root']; EX.path = path; }
   renderExplorer(); applyExRect();
-  EX.el.style.display = ''; EX.el.style.zIndex = ++zTop; EX.open = true;
+  EX.el.style.display = ''; EX.el.style.zIndex = ++uz; EX.open = true;
 }
 function refreshExplorer() { if (EX.open) renderExplorer(); }
 
@@ -650,7 +659,7 @@ function frame() {
   if (T - clockT > 1) { clockT = T; D.clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
   D.traybpm.textContent = `♪ ${Math.round(A.bpm)}`;
 
-  if (document.body.classList.contains('ui')) drawPanel();
+  if (document.body.classList.contains('ui') || S.ctlMode === 'desktop') drawPanel();
   (outWin && !outWin.closed ? outWin : window).requestAnimationFrame(frame);
 }
 
@@ -729,7 +738,7 @@ function drawPanel() {
     mg.fillRect(lx + 4 + b * 34, h - 26, 26, 18);
   }
   $('bpm').textContent = `${A.bpm.toFixed(1)} BPM`;
-  for (const [k] of TRIGS) document.querySelector(`th[data-lamp=${k}]`)?.classList.toggle('on', T - (lamps[k] ?? -9) < 0.08);
+  for (const [k] of TRIGS) Q1(`th[data-lamp=${k}]`)?.classList.toggle('on', T - (lamps[k] ?? -9) < 0.08);
 }
 function buildPanel() {
   $('layout').innerHTML = LAYOUTS.map((l, i) => `<option value="${l}">${i + 1}. ${l}</option>`).join('');
@@ -775,6 +784,7 @@ function buildPanel() {
   $('dolphinbtn').addEventListener('click', () => ACT.dolphin(1));
   $('burstbtn').addEventListener('click', () => ACT.bubbles(1));
   $('aeropreset').addEventListener('click', goAero);
+  $('todesk').addEventListener('click', () => setCtlMode('desktop'));
   $('popout').addEventListener('click', popOut);
   $('fs').addEventListener('click', fullscreen);
   $('pclose').addEventListener('click', () => toggleUI(false));
@@ -805,15 +815,15 @@ function syncMediaUI() {
 }
 function syncUI() {
   $('gain').value = S.gain; $('gainv').textContent = S.gain.toFixed(2);
-  document.querySelectorAll('[data-sens]').forEach(r => (r.value = S.sens[r.dataset.sens]));
+  QA('[data-sens]').forEach(r => (r.value = S.sens[r.dataset.sens]));
   $('autobpm').checked = A.autoBpm;
   $('nwin').value = S.nWin; $('nwinv').textContent = S.nWin;
   $('layout').value = S.layout; $('barevery').value = S.barEvery;
-  document.querySelectorAll('#mx input').forEach(c => (c.checked = (S.matrix[c.dataset.t] || []).includes(c.dataset.a)));
-  for (const k in MODS) { document.querySelector(`[data-ms="${k}"]`).value = S.mods[k].src; document.querySelector(`[data-ma="${k}"]`).value = S.mods[k].amt; }
+  QA('#mx input').forEach(c => (c.checked = (S.matrix[c.dataset.t] || []).includes(c.dataset.a)));
+  for (const k in MODS) { Q1(`[data-ms="${k}"]`).value = S.mods[k].src; Q1(`[data-ma="${k}"]`).value = S.mods[k].amt; }
   $('ncur').value = S.cursors; $('ncurv').textContent = S.cursors;
   $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar; $('manualc').checked = S.manual; $('theme').value = S.theme; $('wall').value = S.wall; $('bubbles').value = S.bubbles;
-  document.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('has', !!store.get('xpvj.p' + b.dataset.p)));
+  QA('[data-p]').forEach(b => b.classList.toggle('has', !!store.get('xpvj.p' + b.dataset.p)));
 }
 function applyScene() {
   D.stage.classList.toggle('manual', S.manual); D.stage.classList.toggle('aero', S.theme === 'aero');
@@ -844,10 +854,11 @@ function onKey(e) {
   if (e.metaKey || e.ctrlKey || e.altKey || (t && (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['range', 'checkbox'].includes(t.type))))) return;
   const k = e.key.toLowerCase();
   const map = {
-    h: () => toggleUI(), f: fullscreen, p: popOut, t: () => { A.tap(); S.autoBpm = false; syncUI(); }, y: () => A.resync(),
+    h: () => (S.ctlMode === 'desktop' ? D.stage.classList.toggle('hideutil') : toggleUI()), f: fullscreen, p: popOut, t: () => { A.tap(); S.autoBpm = false; syncUI(); }, y: () => A.resync(),
     ' ': () => ACT.flash(1), b: () => D.stage.classList.toggle('blackout'), i: ACT.invert, g: () => ACT.glitch(1), x: () => ACT.error(1),
     n: () => ACT.folder(1), c: () => ACT.clone(1), q: () => A.trigger('kick', 1), w: () => A.trigger('snare', 1), e: () => A.trigger('hat', 1),
     r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), d: () => ACT.dolphin(1), u: () => ACT.bubbles(1),
+    k: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
     a: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); }, '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
   };
   if (map[k]) { e.preventDefault(); map[k](); }
@@ -862,23 +873,95 @@ window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); handleFiles(e.dataTransfer.files); });
 document.addEventListener('fullscreenchange', fit);
 
+// ---------- utility programs: the control panel, but as windows on the desktop ----------
+const UTILS = {
+  audio: { title: 'Audio Mixer', icon: 'icon-folder-music', desc: 'Inputs, levels, beat', fs: ['fs-audio'], w: 390, h: 540 },
+  aero: { title: 'Display Properties', icon: 'icon-settings', desc: 'Aero, wallpaper, cursors', fs: ['fs-aero', 'fs-scene'], w: 390, h: 470 },
+  wins: { title: 'Window Manager', icon: 'icon-computer', desc: 'Layouts and contents', fs: ['fs-windows'], w: 380, h: 470 },
+  media: { title: 'Media Library', icon: 'icon-folder-pictures', desc: 'Videos, webcam, screen', fs: ['fs-media'], w: 360, h: 260 },
+  trig: { title: 'Trigger Matrix', icon: 'icon-search', desc: 'Hits → actions', fs: ['fs-trig'], w: 360, h: 560 },
+  mods: { title: 'Modulation', icon: 'icon-network', desc: 'Bands → parameters', fs: ['fs-mods'], w: 360, h: 430 },
+  presets: { title: 'Presets', icon: 'icon-cd', desc: 'Save and recall', fs: ['fs-presets'], w: 330, h: 150 },
+  help: { title: 'Keyboard Help', icon: 'icon-question', desc: 'Shortcuts', fs: ['fs-keys'], w: 360, h: 290 },
+};
+const FS_ORDER = [...PBODY.querySelectorAll(':scope > fieldset')];
+function mkUtil(k, i) {
+  const u = UTILS[k];
+  u.el = mk('div', 'xp-window xwin uwin', `<div class="xp-titlebar"><img class="icon" src="${AS(u.icon)}"><span class="xp-title">${u.title}</span>
+    <div class="xp-controls"><span class="xp-btn-ctl" data-c="min"><img src="${AS('ctl-min')}" width="13"></span><span class="xp-btn-ctl close" data-c="close"><img src="${AS('ctl-close')}" width="13"></span></div></div><div class="ubody"></div>`);
+  u.body = u.el.querySelector('.ubody');
+  u.rect = { x: SW - u.w - 16 - (i % 4) * 28, y: 12 + (i % 4) * 26, w: u.w, h: Math.min(u.h, DH - 24) };
+  const apply = () => Object.assign(u.el.style, { transform: `translate(${u.rect.x}px,${u.rect.y}px)`, width: u.rect.w + 'px', height: u.rect.h + 'px' });
+  u.apply = apply; apply();
+  attachDrag(u.el, () => u.rect, r => { u.rect = r; apply(); }, () => (u.el.style.zIndex = ++uz));
+  u.el.querySelector('[data-c=min]').addEventListener('click', () => minimizeUtil(k));
+  u.el.querySelector('[data-c=close]').addEventListener('click', () => closeUtil(k));
+  u.el.style.display = 'none'; D.xlayer.append(u.el);
+}
+function openUtil(k) {
+  if (S.ctlMode !== 'desktop') setCtlMode('desktop', []);
+  const u = UTILS[k]; u.open = true; u.min = false; u.el.style.display = ''; u.el.style.zIndex = ++uz;
+  D.stage.classList.remove('hideutil'); updateTasks();
+}
+function minimizeUtil(k) { const u = UTILS[k]; u.min = true; u.el.style.display = 'none'; updateTasks(); }
+function closeUtil(k) { const u = UTILS[k]; u.open = false; u.min = false; u.el.style.display = 'none'; updateTasks(); }
+function setCtlMode(mode, open = ['audio', 'aero']) {
+  S.ctlMode = mode; save();
+  if (mode === 'desktop') {
+    Object.keys(UTILS).forEach((k, i) => { const u = UTILS[k]; if (!u.el) mkUtil(k, i); u.fs.forEach(id => u.body.append(FS_ORDER.find(f => f.id === id))); });
+    toggleUI(false); D.stage.classList.add('deskctl');
+    open.forEach(openUtil);
+    status('Controls are on the desktop: Start menu or the VJ Control Panel icon opens them. K puts them back in the side panel.');
+  } else {
+    FS_ORDER.forEach(f => PBODY.append(f));
+    Object.keys(UTILS).forEach(k => UTILS[k].el && closeUtil(k));
+    D.stage.classList.remove('deskctl', 'hideutil'); toggleUI(true);
+  }
+  syncUI();
+}
+function toggleStart() {
+  const m = D.startmenu;
+  if (!m.hidden) { m.hidden = true; return; }
+  m.innerHTML = `<div class="xp-sm-head"><img src="${AS('icon-user')}">VJ</div>
+    <div class="xp-sm-cols"><ul>${Object.entries(UTILS).map(([k, u]) => `<li data-u="${k}"><img src="${AS(u.icon)}"><div><b>${u.title}</b><small>${u.desc}</small></div></li>`).join('')}</ul>
+    <ul class="xp-sm-right"><li data-x="root"><img src="${AS('icon-computer')}">My Computer</li><li data-x="viz"><img src="${AS('icon-folder-open')}">Visualizations</li>
+    <li data-x="videos"><img src="${AS('icon-folder-pictures')}">My Videos</li><li data-x="music"><img src="${AS('icon-folder-music')}">My Music</li>
+    <li data-x="cp"><img src="${AS('icon-settings')}">Control Panel</li><li class="sep"></li>
+    <li data-a="aero"><img src="${AS('icon-internet')}">Go full Aero</li><li data-a="dolphin"><img src="${AS('icon-shield')}">Release a dolphin</li>
+    <li data-a="panel"><img src="${AS('icon-logoff')}">${S.ctlMode === 'desktop' ? 'Use side panel' : 'Controls on desktop'}</li></ul></div>
+    <div class="xp-sm-foot"><span data-a="manual"><img src="${AS('icon-logoff')}">${S.manual ? 'Auto cursors' : 'Manual mouse'}</span><span data-a="black"><img src="${AS('icon-power')}">Turn Off Visuals</span></div>`;
+  m.hidden = false; m.style.zIndex = ++uz;
+}
+D.startmenu.addEventListener('click', e => {
+  const t = e.target.closest('[data-u],[data-x],[data-a]'); if (!t) return;
+  D.startmenu.hidden = true;
+  const { u, x, a } = t.dataset;
+  if (u) openUtil(u); else if (x) openExplorer(x);
+  else ({ aero: goAero, dolphin: () => ACT.dolphin(1), panel: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
+    manual: () => setManual(!S.manual), black: () => D.stage.classList.toggle('blackout') })[a]?.();
+});
+
 // ---------- boot ----------
 if (location.protocol === 'file:') D.filewarn.hidden = false;
 buildPanel();
 AERO.init(D.aerobg, D.aerofx);
 loadCursors();
 D.tasks.addEventListener('click', e => {
+  const uk = e.target.closest('[data-u]')?.dataset.u;
+  if (uk) { const u = UTILS[uk]; if (u.min || +u.el.style.zIndex < uz) openUtil(uk); else minimizeUtil(uk); return; }
   const w = wins[e.target.closest('[data-i]')?.dataset.i]; if (!w) return;
   if (w.min) restoreWin(w); else if (wins[active] === w) minimizeWin(w); else setActive(w);
 });
-D.stage.querySelector('.xp-start').addEventListener('click', () => openExplorer('root'));
+D.stage.querySelector('.xp-start').addEventListener('click', e => { e.stopPropagation(); toggleStart(); });
+D.stage.addEventListener('pointerdown', e => { if (!D.startmenu.hidden && !e.target.closest('#startmenu, .xp-start')) D.startmenu.hidden = true; });
 D.icons.addEventListener('click', e => { const ic = e.target.closest('[data-open]'); D.icons.querySelectorAll('.selected').forEach(x => x.classList.remove('selected')); ic?.classList.add('selected'); });
-D.icons.addEventListener('dblclick', e => { const o = e.target.closest('[data-open]')?.dataset.open; if (o === 'panel') toggleUI(true); else if (o) openExplorer(o); });
+D.icons.addEventListener('dblclick', e => { const o = e.target.closest('[data-open]')?.dataset.open; if (o === 'panel') openExplorer('cp'); else if (o) openExplorer(o); });
 D.desk.addEventListener('pointerdown', () => D.icons.querySelectorAll('.selected').forEach(x => x.classList.remove('selected')));
 D.folders.addEventListener('dblclick', e => { if (e.target.closest('.folder')) openContent(pick(VIZ_KEYS)); });
 D.stage.addEventListener('pointerdown', e => { if (S.manual && e.button === 0) { const p = toStage(e); ripple(p.x, p.y); } }, true);
 applyAll();
 syncMediaUI();
+if (S.ctlMode === 'desktop') setCtlMode('desktop');
 fit();
 requestAnimationFrame(frame);
 window.XPVJ = { A, S, wins, curs, fire, ACT }; // console access for tinkering

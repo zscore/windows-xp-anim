@@ -64,9 +64,9 @@ legend { color: #0046d5; padding: 0 3px; }
 .row > .l { width: 92px; flex: none; }
 .row input[type=range] { flex: 1; min-width: 70px; }
 .row .v { width: 34px; text-align: right; color: #555; font-variant-numeric: tabular-nums; }
-.pbody .xp-button { min-width: 0; padding: 0 8px; }
-.pbody select { font: inherit; height: 21px; border: 1px solid #7f9db9; background: #fff; max-width: 100%; }
-.pbody .grow { flex: 1; min-width: 0; }
+.pbody .xp-button, .ubody .xp-button { min-width: 0; padding: 0 8px; }
+.pbody select, .ubody select { font: inherit; height: 21px; border: 1px solid #7f9db9; background: #fff; max-width: 100%; }
+.pbody .grow, .ubody .grow { flex: 1; min-width: 0; }
 #meters { width: 100%; height: 96px; display: block; background: #000; border: 1px solid #7f9db9; margin-top: 4px; }
 #status { color: #444; min-height: 14px; word-break: break-word; }
 table.mx { border-collapse: collapse; width: 100%; }
@@ -136,3 +136,22 @@ body.dragging #dropzone { display: grid; }
 #stage.aero .xp-task.active { background: linear-gradient(rgba(190,235,255,.65), rgba(90,185,255,.4) 50%, rgba(20,120,220,.4) 51%, rgba(120,220,255,.55)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.65), 0 0 10px rgba(120,220,255,.75); }
 #stage.aero .xp-tray { background: rgba(0,20,40,.25); border-left: 1px solid rgba(255,255,255,.25); box-shadow: none; }
 #stage.aero .xp-desk-icon img { filter: drop-shadow(0 2px 3px rgba(0,30,60,.5)); }
+
+/* ---------- utility programs + start menu ---------- */
+.ubody { flex: 1; min-height: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; background: #ece9d8; margin: 0 1px 1px; }
+.ubody fieldset { background: #f6f5ee; }
+#stage.aero .ubody { background: rgba(255,255,255,.72); margin: 0 6px 6px; }
+#stage.aero .ubody fieldset { background: rgba(255,255,255,.5); border-color: rgba(255,255,255,.8); }
+#stage.hideutil .uwin { display: none !important; }
+#stage.deskctl { cursor: var(--cur-arrow), default; }
+#stage.deskctl .ubody input[type=range], #stage.deskctl .ubody select, #stage.deskctl .ubody .xp-button { cursor: inherit; }
+#startmenu { position: absolute; left: 0; bottom: 30px; width: 420px; }
+#startmenu[hidden] { display: none; }
+#startmenu .xp-sm-cols li { cursor: inherit; }
+#startmenu .xp-sm-cols li:not(.sep):hover, #startmenu .xp-sm-foot span:hover { background: #316ac5; color: #fff; }
+#startmenu .xp-sm-cols li:hover small { color: #fff; }
+#startmenu .xp-sm-foot span { padding: 3px 6px; border-radius: 3px; }
+#stage.aero #startmenu { border-color: rgba(255,255,255,.6); background: rgba(235,247,255,.92); backdrop-filter: blur(12px); }
+#stage.aero #startmenu .xp-sm-head, #stage.aero #startmenu .xp-sm-foot { background: linear-gradient(rgba(255,255,255,.3), rgba(0,40,80,.55) 50%, rgba(0,25,50,.7)); }
+#stage.aero #startmenu .xp-sm-right { background: rgba(200,230,250,.6); }
+#tasks .xp-task.util { font-style: italic; }
