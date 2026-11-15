@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XP VJ</title>
+<link rel="stylesheet" href="../xp.css">
+<link rel="stylesheet" href="vj.css">
+</head>
+<body class="xp ui">
+<div id="view">
+  <div id="poppedmsg">Output is in the pop-out window.<br>Close it to bring the stage back here.</div>
+  <div id="stage" class="pixel">
+    <div id="world">
+      <div id="desk"></div>
+      <div id="icons">
+        <div class="xp-desk-icon"><img src="../assets/icon-computer.svg"><span>My Computer</span></div>
+        <div class="xp-desk-icon"><img src="../assets/icon-folder.svg"><span>My Documents</span></div>
+        <div class="xp-desk-icon"><img src="../assets/icon-folder-music.svg"><span>My Music</span></div>
+        <div class="xp-desk-icon"><img src="../assets/icon-folder-pictures.svg"><span>My Videos</span></div>
+        <div class="xp-desk-icon"><img src="../assets/icon-recycle.svg"><span>Recycle Bin</span></div>
+      </div>
+      <div id="folders"></div>
+      <div id="wins"></div>
+      <div id="errors"></div>
+      <div id="marqs"></div>
+      <div id="taskbar" class="xp-taskbar">
+        <div class="xp-start"><img src="../assets/logo-flag.svg">start</div>
+        <div id="tasks"></div>
+        <div class="xp-tray"><img src="../assets/tray-network.svg" width="16"><img src="../assets/tray-volume.svg" width="16"><span id="traybpm"></span><span id="clock"></span></div>
+      </div>
+    </div>
+    <div id="cursors"></div>
+    <div id="crt"></div>
+    <div id="flash"></div>
+    <div id="black"></div>
+    <div id="splash">
+      <div class="xp-window">
+        <div class="xp-titlebar"><img class="icon" src="../assets/icon-folder-music.svg"><span class="xp-title">Select an audio source</span></div>
+        <div class="xp-body">
+          <div>Pick what the visuals should listen to. You can change it any time in the control panel (<b>H</b>).</div>
+          <div class="srcs">
+            <button class="xp-button" data-src="demo">Take some time</button>
+            <button class="xp-button" data-src="demo2">Last beach party</button>
+            <button class="xp-button" data-src="mic">Mic / line-in</button>
+            <button class="xp-button" data-src="tab">Browser tab audio</button>
+            <button class="xp-button" data-src="file">Audio file…</button>
+          </div>
+          <div class="warn" id="filewarn" hidden>This page is open from a file:// URL, so audio analysis won't work. Run <b>npm run vj</b> and open <b>http://localhost:8137/vj/</b>.</div>
+          <div class="msg" id="splashmsg"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="panel" class="xp-window">
+  <div class="xp-titlebar"><img class="icon" src="../assets/icon-settings.svg"><span class="xp-title">VJ Control Panel</span>
+    <div class="xp-controls"><span class="xp-btn-ctl close" id="pclose" title="Hide (H)"><img src="../assets/ctl-close.svg" width="13"></span></div></div>
+  <div class="pbody">
+    <fieldset><legend>Audio input</legend>
+      <div class="row">
+        <button class="xp-button" data-src="demo" title="Take some time — glaciære">Demo 1</button>
+        <button class="xp-button" data-src="demo2" title="Last beach party of the summer — glaciære">Demo 2</button>
+        <button class="xp-button" data-src="mic">Mic/Line</button>
+        <button class="xp-button" data-src="tab">Tab audio</button>
+        <button class="xp-button" data-src="file">File…</button>
+        <button class="xp-button" id="pp" title="Play / pause the file">⏯</button>
+      </div>
+      <div class="row"><span class="l">Input device</span><select id="dev" class="grow"><option value="">Default input</option></select></div>
+      <div id="status">No input</div>
+      <canvas id="meters" width="720" height="192"></canvas>
+      <div class="row"><span class="l">Input gain</span><input type="range" id="gain" min="0" max="4" step="0.05"><span class="v" id="gainv"></span></div>
+      <div class="row"><span class="l">Kick sensitivity</span><input type="range" data-sens="kick" min="0.6" max="3" step="0.05"></div>
+      <div class="row"><span class="l">Snare sensitivity</span><input type="range" data-sens="snare" min="0.6" max="3" step="0.05"></div>
+      <div class="row"><span class="l">Hat sensitivity</span><input type="range" data-sens="hat" min="0.6" max="3" step="0.05"></div>
+      <div class="row"><button class="xp-button" id="tap" title="T">Tap tempo</button><button class="xp-button" id="resync" title="Y">Beat 1 now</button>
+        <label><input type="checkbox" id="autobpm"> Auto BPM</label><b id="bpm"></b></div>
+    </fieldset>
+
+    <fieldset><legend>Windows</legend>
+      <div class="row"><span class="l">Windows</span><input type="range" id="nwin" min="1" max="9" step="1"><span class="v" id="nwinv"></span></div>
+      <div class="row"><span class="l">Layout</span><select id="layout" class="grow"></select></div>
+      <div class="row"><span class="l">"Bar" fires every</span><select id="barevery"><option>1</option><option>2</option><option>4</option><option>8</option></select> bars</div>
+      <div id="slots"></div>
+      <div class="row"><button class="xp-button" id="rand">Randomize contents (R)</button></div>
+      <div style="color:#666">Right-click a window to cycle its content. Drop a video on a window to put it there. Double-click a title bar to solo it.</div>
+    </fieldset>
+
+    <fieldset><legend>Videos</legend>
+      <div class="row"><button class="xp-button" id="addvid">Add videos…</button><button class="xp-button" id="cam">Webcam</button></div>
+      <div id="vids"></div>
+      <div style="color:#666">Or drag video files anywhere onto the page.</div>
+    </fieldset>
+
+    <fieldset><legend>Triggers (transient → action)</legend>
+      <table class="mx" id="mx"></table>
+    </fieldset>
+
+    <fieldset><legend>Modulation (band → parameter)</legend>
+      <table class="mx md" id="mods"></table>
+    </fieldset>
+
+    <fieldset><legend>Scene</legend>
+      <div class="row"><span class="l">Cursors</span><input type="range" id="ncur" min="0" max="24" step="1"><span class="v" id="ncurv"></span></div>
+      <div class="row">
+        <label><input type="checkbox" id="pixel"> Pixelated</label>
+        <label><input type="checkbox" id="crtc"> CRT</label>
+        <label><input type="checkbox" id="iconsc"> Desktop icons</label>
+        <label><input type="checkbox" id="taskc"> Taskbar</label>
+      </div>
+      <div class="row"><button class="xp-button" id="popout">Pop out output (P)</button><button class="xp-button" id="fs">Fullscreen (F)</button></div>
+    </fieldset>
+
+    <fieldset><legend>Presets</legend>
+      <div class="row presets" id="presets"></div>
+      <div style="color:#666">Click to load, Shift+click to save.</div>
+    </fieldset>
+
+    <fieldset><legend>Keys</legend>
+      <div class="keys">
+        <div><b>H</b> hide panel</div><div><b>F</b> fullscreen</div><div><b>P</b> pop out</div><div><b>T</b> tap tempo</div>
+        <div><b>Y</b> beat 1 now</div><div><b>1–8</b> layouts</div><div><b>L</b> next layout</div><div><b>[ ]</b> windows −/+</div>
+        <div><b>R</b> randomize</div><div><b>Q W E</b> fake kick/snare/hat</div><div><b>Space</b> flash</div><div><b>B</b> blackout</div>
+        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div>
+      </div>
+    </fieldset>
+  </div>
+</div>
+
+<div id="dropzone">Drop videos or an audio file</div>
+<div id="media-pool" style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;overflow:hidden;pointer-events:none"></div>
+<input type="file" id="afile" accept="audio/*" hidden>
+<input type="file" id="vfile" accept="video/*" multiple hidden>
+
+<script src="audio.js"></script>
+<script src="viz.js"></script>
+<script src="vj.js"></script>
+</body></html>

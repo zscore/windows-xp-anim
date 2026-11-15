@@ -1,0 +1,19 @@
+{
+  "name": "windows-xp-anim",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "reel:build": "node scripts/build-reel.mjs",
+    "reel:render": "node scripts/render-reel.mjs",
+    "reel": "npm run reel:build && npm run reel:render",
+    "vj": "python3 -m http.server 8137"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "devDependencies": {
+    "playwright": "^1.64.1"
+  }
+}

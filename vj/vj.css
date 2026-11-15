@@ -1,0 +1,88 @@
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+#view { position: fixed; inset: 0; overflow: hidden; background: #000; }
+body.ui:not(.popped) #view { right: 390px; }
+body:not(.ui) #view, body.out #view { cursor: none; }
+#poppedmsg { display: none; position: absolute; inset: 0; place-items: center; color: #7a96df; font: 14px Tahoma, sans-serif; text-align: center; }
+body.popped #poppedmsg { display: grid; }
+
+/* ---------- stage (1280×720 logical, scaled to fit) ---------- */
+#stage { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; overflow: hidden; transform-origin: 0 0; background: #000; --th: 0deg; }
+#world { position: absolute; inset: 0; transform-origin: 50% 48%; }
+#desk { position: absolute; inset: -5%; background: url(../assets/wallpaper-bliss.svg) center/cover; }
+#icons { position: absolute; left: 8px; top: 12px; display: flex; flex-direction: column; gap: 16px; }
+#stage.noicons #icons { display: none; }
+#stage.notaskbar #taskbar { display: none; }
+
+.vjwin { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; will-change: transform; display: flex; }
+.vjwin .xp-titlebar { flex: none; filter: hue-rotate(var(--th)); user-select: none; }
+.vjwin.inactive .xp-titlebar { filter: hue-rotate(var(--th)) saturate(.8); }
+.vbody { flex: 1; min-height: 0; position: relative; background: #000; margin: 0 1px; box-shadow: inset 1px 1px #808080; overflow: hidden; }
+.vbody canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#stage.pixel .vbody canvas { image-rendering: pixelated; }
+.vjwin .xp-statusbar { flex: none; white-space: nowrap; overflow: hidden; }
+.vjwin .xp-statusbar span { overflow: hidden; text-overflow: ellipsis; }
+.vjwin .xp-statusbar .s2 { flex: .45; text-align: right; }
+
+.folder { position: absolute; left: 0; top: 0; transform-origin: 38px 24px; }
+.err { position: absolute; left: 0; top: 0; width: 300px; transform-origin: 50% 50%; }
+.err .eb { display: flex; gap: 12px; align-items: flex-start; padding: 14px 14px 6px; }
+.err .eb img { width: 32px; flex: none; }
+.err .eb p { margin: 6px 0 0; line-height: 1.35; }
+.err .ea { text-align: center; padding: 6px 0 12px; }
+.marq { position: absolute; left: 0; top: 0; border: 1px solid #316ac5; background: rgba(49, 106, 197, .28); }
+.rip { position: absolute; left: 0; top: 0; width: 40px; height: 40px; margin: -20px 0 0 -20px; border: 2px solid #fff; border-radius: 50%; }
+
+#taskbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; }
+#tasks { flex: 1; display: flex; min-width: 0; overflow: hidden; padding-right: 4px; }
+#tasks .xp-task { flex: 0 1 160px; min-width: 24px; }
+#cursors { position: absolute; inset: 0; pointer-events: none; }
+.cur { position: absolute; left: 0; top: 0; will-change: transform; }
+#crt { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.4) 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.6) 100%); }
+#flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+#black { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .25s; }
+#stage.blackout #black { opacity: 1; }
+#stage.inv #world, #stage.inv #cursors { filter: invert(1) hue-rotate(180deg); }
+
+#splash { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 20, 80, .35); z-index: 10; }
+#splash.hide { display: none; }
+#splash .xp-window { width: 440px; }
+#splash .xp-body { display: flex; flex-direction: column; gap: 10px; }
+#splash .srcs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#splash .xp-button { height: 30px; }
+#splash .warn { color: #a00; }
+#splash .msg { min-height: 14px; color: #333; }
+
+/* ---------- control panel ---------- */
+#panel { position: fixed; top: 6px; right: 6px; bottom: 6px; width: 378px; display: none; z-index: 50; }
+body.ui #panel { display: flex; }
+#panel .xp-titlebar { cursor: default; }
+.pbody { flex: 1; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+fieldset { border: 1px solid #d0d0bf; border-radius: 4px; padding: 4px 8px 8px; margin: 0; }
+legend { color: #0046d5; padding: 0 3px; }
+.row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 5px 0; }
+.row > .l { width: 92px; flex: none; }
+.row input[type=range] { flex: 1; min-width: 70px; }
+.row .v { width: 34px; text-align: right; color: #555; font-variant-numeric: tabular-nums; }
+.pbody .xp-button { min-width: 0; padding: 0 8px; }
+.pbody select { font: inherit; height: 21px; border: 1px solid #7f9db9; background: #fff; max-width: 100%; }
+.pbody .grow { flex: 1; min-width: 0; }
+#meters { width: 100%; height: 96px; display: block; background: #000; border: 1px solid #7f9db9; margin-top: 4px; }
+#status { color: #444; min-height: 14px; word-break: break-word; }
+table.mx { border-collapse: collapse; width: 100%; }
+table.mx th { font-weight: normal; color: #555; padding: 2px; }
+table.mx td { padding: 1px 2px; text-align: center; }
+table.mx td:first-child { text-align: left; white-space: nowrap; }
+table.mx tr:hover td { background: #eef3fc; }
+table.mx th.lamp { transition: background .05s; border-radius: 3px; }
+table.mx th.lamp.on { background: #ffd34d; color: #000; }
+table.md td:nth-child(2) select { width: 82px; }
+table.md td:nth-child(3) input { width: 100%; }
+#vids .vid { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+#vids .vid span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keys { columns: 2; column-gap: 12px; color: #444; line-height: 1.55; }
+.keys b { display: inline-block; min-width: 22px; color: #000; }
+.presets .xp-button { width: 40px; }
+.presets .xp-button.has { font-weight: bold; }
+#dropzone { position: fixed; inset: 0; display: none; place-items: center; z-index: 100; background: rgba(49,106,197,.35); color: #fff; font: bold 28px "Trebuchet MS", sans-serif; text-shadow: 1px 1px 3px #000; pointer-events: none; }
+body.dragging #dropzone { display: grid; }
