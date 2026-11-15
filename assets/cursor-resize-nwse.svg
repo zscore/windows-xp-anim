@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<filter id="s"><feDropShadow dx="1.2" dy="1.2" stdDeviation=".6" flood-opacity=".4"/></filter><path d="M1,12 L6,7 L6,10 L18,10 L18,7 L23,12 L18,17 L18,14 L6,14 L6,17 Z" transform="rotate(45 12 12)" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="miter" filter="url(#s)"/>
+</svg>

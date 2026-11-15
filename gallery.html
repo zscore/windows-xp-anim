@@ -1,0 +1,226 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>XP Asset Kit</title>
+<link rel="stylesheet" href="xp.css">
+<style>
+  body { margin: 0; background: #1b1b1f; color: #ddd; font: 14px system-ui, sans-serif; }
+  .page { width: 1200px; padding: 30px; zoom: 1; }
+  h2 { font-weight: 600; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #8a8a95; margin: 28px 0 12px; }
+  .row { display: flex; gap: 28px; align-items: flex-end; flex-wrap: wrap; }
+  .cell { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 12px; color: #999; }
+  .tile { background: #2a2a30; border-radius: 8px; padding: 16px; display: grid; place-items: center; }
+  .big { zoom: 2; }
+  .desk { width: 1140px; height: 420px; position: relative; border-radius: 6px; overflow: hidden; background: url(assets/wallpaper-bliss.svg) center/cover; }
+  .desk .icons { position: absolute; left: 14px; top: 14px; display: flex; flex-direction: column; gap: 18px; }
+  .desk .xp-taskbar { position: absolute; left: 0; right: 0; bottom: 0; }
+</style></head>
+<body><div class="page xp">
+
+<h2>Logo · cursors · icons</h2>
+<div class="row">
+  <div class="cell"><div class="tile"><img src="assets/logo-flag.svg" width="120"></div>logo-flag</div>
+  <div class="cell"><div class="tile"><img src="assets/cursor-arrow.svg" height="64"></div>arrow</div>
+  <div class="cell"><div class="tile"><img src="assets/cursor-hand.svg" height="64"></div>hand</div>
+  <div class="cell"><div class="tile"><img src="assets/cursor-hourglass.svg" height="64"></div>hourglass</div>
+  <div class="cell"><div class="tile" style="background:#ddd"><img src="assets/cursor-ibeam.svg" height="64"></div>i-beam</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-error.svg" width="64"></div>error</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-warning.svg" width="64"></div>warning</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-info.svg" width="64"></div>info</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-folder.svg" width="64"></div>folder</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-computer.svg" width="64"></div>computer</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-recycle.svg" width="64"></div>recycle bin</div>
+</div>
+
+<h2>More icons</h2>
+<div class="row">
+  <div class="cell"><div class="tile"><img src="assets/icon-question.svg" width="64"></div>question</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-document.svg" width="64"></div>document</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-notepad.svg" width="64"></div>notepad</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-internet.svg" width="64"></div>internet</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-mail.svg" width="64"></div>mail</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-cd.svg" width="64"></div>cd</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-drive.svg" width="64"></div>hard drive</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-network.svg" width="64"></div>network</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-settings.svg" width="64"></div>settings</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-search.svg" width="64"></div>search</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-user.svg" width="64"></div>user</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-lock.svg" width="64"></div>lock</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-shield.svg" width="64"></div>security</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-image.svg" width="64"></div>image</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-folder-open.svg" width="64"></div>folder open</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-folder-music.svg" width="64"></div>my music</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-folder-pictures.svg" width="64"></div>my pictures</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-recycle-full.svg" width="64"></div>bin (full)</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-power.svg" width="64"></div>turn off</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-restart.svg" width="64"></div>restart</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-standby.svg" width="64"></div>stand by</div>
+  <div class="cell"><div class="tile"><img src="assets/icon-logoff.svg" width="64"></div>log off</div>
+</div>
+
+<h2>More cursors · tray</h2>
+<div class="row">
+  <div class="cell"><div class="tile"><img src="assets/cursor-busy.svg" height="56"></div>busy</div>
+  <div class="cell"><div class="tile"><img src="assets/cursor-no.svg" height="56"></div>unavailable</div>
+  <div class="cell"><div class="tile"><img src="assets/cursor-move.svg" height="56"></div>move</div>
+  <div class="cell"><div class="tile"><img src="assets/cursor-resize-ew.svg" height="56"></div>resize ↔</div>
+  <div class="cell"><div class="tile"><img src="assets/cursor-resize-ns.svg" height="56"></div>resize ↕</div>
+  <div class="cell"><div class="tile"><img src="assets/cursor-resize-nwse.svg" height="56"></div>resize ⤡</div>
+  <div class="cell"><div class="tile"><img src="assets/cursor-resize-nesw.svg" height="56"></div>resize ⤢</div>
+  <div class="cell"><div class="tile" style="background:#0f9eed"><img src="assets/tray-volume.svg" width="32"></div>tray volume</div>
+  <div class="cell"><div class="tile" style="background:#0f9eed"><img src="assets/tray-network.svg" width="32"></div>tray network</div>
+</div>
+
+<h2>Windows (2× zoom)</h2>
+<div class="row big">
+  <div class="xp-window" style="width:270px">
+    <div class="xp-titlebar">
+      <img class="icon" src="assets/icon-error.svg">
+      <span class="xp-title">Error</span>
+      <div class="xp-controls"><span class="xp-btn-ctl close"><img src="assets/ctl-close.svg" width="13"></span></div>
+    </div>
+    <div class="xp-body">
+      <div class="xp-dialog-row"><img src="assets/icon-error.svg"><p>An unexpected error has occurred.<br>Please try again.</p></div>
+      <div class="xp-dialog-actions"><button class="xp-button focus">OK</button></div>
+    </div>
+  </div>
+  <div class="xp-window" style="width:270px">
+    <div class="xp-titlebar">
+      <img class="icon" src="assets/icon-folder.svg">
+      <span class="xp-title">Copying...</span>
+      <div class="xp-controls">
+        <span class="xp-btn-ctl"><img src="assets/ctl-min.svg" width="13"></span>
+        <span class="xp-btn-ctl"><img src="assets/ctl-max.svg" width="13"></span>
+        <span class="xp-btn-ctl close"><img src="assets/ctl-close.svg" width="13"></span>
+      </div>
+    </div>
+    <div class="xp-body">
+      <p style="margin:2px 0 8px">vacation_photos_2004.zip</p>
+      <div class="xp-progress" style="--p:62%"><i></i></div>
+      <p style="margin:8px 0 10px;color:#444">2 minutes remaining</p>
+      <div class="xp-dialog-actions" style="justify-content:flex-end"><button class="xp-button hover">Cancel</button></div>
+    </div>
+  </div>
+</div>
+
+<h2>Desktop · taskbar · balloon</h2>
+<div class="desk">
+  <div class="icons">
+    <div class="xp-desk-icon"><img src="assets/icon-computer.svg"><span>My Computer</span></div>
+    <div class="xp-desk-icon selected"><img src="assets/icon-folder.svg"><span>My Documents</span></div>
+    <div class="xp-desk-icon"><img src="assets/icon-recycle.svg"><span>Recycle Bin</span></div>
+  </div>
+  <div class="xp-balloon" style="position:absolute;right:20px;bottom:46px">
+    <b><img src="assets/icon-info.svg">Updates are ready</b>Click here to install them.
+  </div>
+  <img src="assets/cursor-arrow.svg" style="position:absolute;left:520px;top:200px;height:28px">
+  <div class="xp-taskbar">
+    <div class="xp-start"><img src="assets/logo-flag.svg">start</div>
+    <div class="xp-task active"><img src="assets/icon-folder.svg">My Documents</div>
+    <div class="xp-task"><img src="assets/icon-error.svg">Error</div>
+    <div class="xp-tray"><img src="assets/tray-network.svg" width="16"><img src="assets/tray-volume.svg" width="16"><img src="assets/icon-shield.svg" width="16">4:20 PM</div>
+  </div>
+</div>
+
+<h2>Boot screen</h2>
+<div class="xp-boot" style="width:1140px;height:300px;border-radius:6px">
+  <div class="xp-boot-mark"><img src="assets/logo-flag.svg"><div><small>Microsoft®</small><b>Windows</b><sup>xp</sup></div></div>
+  <div class="xp-boot-bar"><i></i></div>
+</div>
+
+<h2>Start menu · context menu · controls (2× zoom)</h2>
+<div class="row big" style="align-items:flex-start">
+  <div class="xp-startmenu">
+    <div class="xp-sm-head"><img src="assets/icon-user.svg">User</div>
+    <div class="xp-sm-cols">
+      <ul>
+        <li><img src="assets/icon-internet.svg"><span><b>Internet</b><small>Web Browser</small></span></li>
+        <li><img src="assets/icon-mail.svg"><span><b>E-mail</b><small>Mail client</small></span></li>
+        <li class="sep"></li>
+        <li class="hl"><img src="assets/icon-notepad.svg">Notepad</li>
+        <li><img src="assets/icon-image.svg">Picture Viewer</li>
+        <li><img src="assets/icon-search.svg">Search</li>
+        <li class="sep"></li>
+        <li class="all">All Programs <i></i></li>
+      </ul>
+      <ul class="xp-sm-right">
+        <li><img src="assets/icon-folder.svg">My Documents</li>
+        <li><img src="assets/icon-folder-pictures.svg">My Pictures</li>
+        <li><img src="assets/icon-folder-music.svg">My Music</li>
+        <li><img src="assets/icon-computer.svg">My Computer</li>
+        <li><img src="assets/icon-network.svg">My Network Places</li>
+        <li class="sep"></li>
+        <li><img src="assets/icon-settings.svg">Control Panel</li>
+        <li><img src="assets/icon-question.svg">Help and Support</li>
+      </ul>
+    </div>
+    <div class="xp-sm-foot"><span><img src="assets/icon-logoff.svg">Log Off</span><span><img src="assets/icon-power.svg">Turn Off Computer</span></div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:14px">
+    <div class="xp-window" style="width:250px">
+      <div class="xp-titlebar"><img class="icon" src="assets/icon-folder-open.svg"><span class="xp-title">My Documents</span>
+        <div class="xp-controls"><span class="xp-btn-ctl"><img src="assets/ctl-min.svg" width="13"></span><span class="xp-btn-ctl"><img src="assets/ctl-max.svg" width="13"></span><span class="xp-btn-ctl close"><img src="assets/ctl-close.svg" width="13"></span></div></div>
+      <div class="xp-menubar"><span>File</span><span class="hl">Edit</span><span>View</span><span>Favorites</span><span>Help</span></div>
+      <div class="xp-addressbar">Address <span class="xp-input"><img src="assets/icon-folder.svg">C:\Documents</span></div>
+      <div style="display:flex;background:#fff;height:110px">
+        <div style="flex:1;padding:8px;display:flex;gap:6px;flex-wrap:wrap;align-content:flex-start">
+          <div class="xp-desk-icon" style="width:60px"><img src="assets/icon-document.svg" style="width:32px;height:32px"><span style="color:#000;text-shadow:none">notes.txt</span></div>
+          <div class="xp-desk-icon" style="width:60px"><img src="assets/icon-image.svg" style="width:32px;height:32px"><span style="color:#000;text-shadow:none">beach.jpg</span></div>
+        </div>
+        <div class="xp-scroll" style="height:110px;--t:40px;--o:6px"><i class="up"></i><i class="thumb"></i><i class="down"></i></div>
+      </div>
+      <div class="xp-statusbar"><span>2 objects</span><span style="flex:.5">My Computer</span></div>
+    </div>
+    <div style="display:flex;gap:14px;align-items:flex-start">
+      <ul class="xp-menu"><li><b>Open</b></li><li class="hl">Explore</li><li>Search...</li><li class="sep"></li><li class="sub">Send To</li><li class="sep"></li><li>Cut</li><li>Copy</li><li class="dis">Paste</li><li class="sep"></li><li>Properties</li></ul>
+      <div style="display:flex;flex-direction:column;gap:8px;background:#ece9d8;padding:10px;border-radius:3px">
+        <span class="xp-check on">Remember me</span><span class="xp-check">Show hidden files</span>
+        <span class="xp-radio on">Turn off</span><span class="xp-radio">Restart</span>
+        <input class="xp-input" value="Type here" style="width:110px">
+        <span class="xp-tooltip">Recycle Bin</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>Turn off dialog (2× zoom)</h2>
+<div class="row big">
+  <div class="xp-shutdown">
+    <div class="head">Turn off computer <img src="assets/logo-flag.svg"></div>
+    <div class="opts"><span><img src="assets/icon-standby.svg">Stand By</span><span><img src="assets/icon-power.svg">Turn Off</span><span><img src="assets/icon-restart.svg">Restart</span></div>
+    <div class="foot"><button class="xp-button">Cancel</button></div>
+  </div>
+</div>
+
+<h2>Welcome screen</h2>
+<div class="xp-welcome xp" style="width:1140px;height:440px;border-radius:6px">
+  <div class="top"></div>
+  <div class="mid">
+    <div class="brand"><div class="xp-boot-mark"><img src="assets/logo-flag.svg"><div><small>Microsoft®</small><b>Windows</b><sup>xp</sup></div></div><p>To begin, click your user name</p></div>
+    <div class="divider"></div>
+    <div class="users">
+      <div class="xp-user-tile"><img src="assets/icon-user.svg">Administrator</div>
+      <div class="xp-user-tile selected"><img src="assets/icon-user.svg"><div>User<small>Type your password</small><input class="xp-input" type="password" value="hunter2" style="width:150px"></div></div>
+    </div>
+  </div>
+  <div class="bottom"><span><img src="assets/icon-power.svg">Turn off computer</span><small>After you log on, you can add or change accounts. Just go to Control Panel and click User Accounts.</small></div>
+</div>
+
+<h2>Blue screen</h2>
+<div class="xp-bsod" style="width:1140px;border-radius:6px">A problem has been detected and Windows has been shut down to prevent damage
+to your computer.
+
+IRQL_NOT_LESS_OR_EQUAL
+
+If this is the first time you've seen this Stop error screen,
+restart your computer. If this screen appears again, follow
+these steps:
+
+Check to make sure any new hardware or software is properly installed.
+
+Technical information:
+
+*** STOP: 0x0000000A (0x00000000,0x00000002,0x00000000,0x804E3B2A)
+
+Beginning dump of physical memory
+Physical memory dump complete.</div>
+
+</div></body></html>

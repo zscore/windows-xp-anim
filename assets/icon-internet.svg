@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+<defs>
+    <radialGradient id="g" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#c9ecff"/><stop offset=".45" stop-color="#4aa3f0"/><stop offset="1" stop-color="#0f4fae"/></radialGradient>
+    <clipPath id="c"><circle cx="24" cy="22" r="18"/></clipPath>
+  </defs>
+  <ellipse cx="25" cy="44" rx="15" ry="3" fill="#000" opacity=".18"/>
+  <circle cx="24" cy="22" r="18" fill="url(#g)" stroke="#0d3f8a" stroke-width="1.2"/>
+  <g clip-path="url(#c)" fill="#4db33d" stroke="#2a7a1e" stroke-width=".8" stroke-linejoin="round">
+    <path d="M9,12 C13,8 19,8 21,11 C22,14 18,15 19,18 C20,22 16,25 14,22 C12,19 8,18 9,12 Z"/>
+    <path d="M27,7 C32,6 37,9 40,13 C38,16 34,15 32,17 C30,19 32,23 35,24 C37,25 38,28 36,31 C33,34 30,32 29,29 C28,26 26,24 27,20 C28,17 25,12 27,7 Z"/>
+    <path d="M14,29 C18,28 22,31 21,35 C20,39 15,41 12,37 Z"/>
+  </g>
+  <ellipse cx="18" cy="13" rx="9" ry="5" fill="#fff" opacity=".45"/>
+</svg>

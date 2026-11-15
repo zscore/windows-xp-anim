@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+<defs><radialGradient id="g" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#f7f8fb"/><stop offset=".6" stop-color="#b9bfcc"/><stop offset="1" stop-color="#7b8292"/></radialGradient></defs>
+  <ellipse cx="25" cy="44" rx="15" ry="3" fill="#000" opacity=".18"/>
+  <g fill="url(#g)" stroke="#555c6a" stroke-width="1.1">
+    <rect x="20.5" y="3" width="7" height="9" rx="1.2" transform="rotate(0 24 22)"/><rect x="20.5" y="3" width="7" height="9" rx="1.2" transform="rotate(45 24 22)"/><rect x="20.5" y="3" width="7" height="9" rx="1.2" transform="rotate(90 24 22)"/><rect x="20.5" y="3" width="7" height="9" rx="1.2" transform="rotate(135 24 22)"/><rect x="20.5" y="3" width="7" height="9" rx="1.2" transform="rotate(180 24 22)"/><rect x="20.5" y="3" width="7" height="9" rx="1.2" transform="rotate(225 24 22)"/><rect x="20.5" y="3" width="7" height="9" rx="1.2" transform="rotate(270 24 22)"/><rect x="20.5" y="3" width="7" height="9" rx="1.2" transform="rotate(315 24 22)"/>
+    <circle cx="24" cy="22" r="13.5"/>
+  </g>
+  <circle cx="24" cy="22" r="5.5" fill="#eef1f6" stroke="#555c6a" stroke-width="1.1"/>
+</svg>

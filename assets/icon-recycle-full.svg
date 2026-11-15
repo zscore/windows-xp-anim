@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+<defs><linearGradient id="bin" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a9c3d8"/><stop offset=".45" stop-color="#eef5fb"/><stop offset="1" stop-color="#8eaac2"/></linearGradient>
+  <pattern id="mesh" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M0,0 L3,3 M3,0 L0,3" stroke="#6d8aa3" stroke-width=".5"/></pattern></defs>
+  <g stroke="#9a9a9a" stroke-width=".8" stroke-linejoin="round">
+    <path d="M12,10 L14,2 L23,4 L21,11 Z" fill="#fff"/>
+    <path d="M22,10 L27,1 L35,6 L31,12 Z" fill="#fdf6c8"/>
+    <path d="M30,11 C31,5 38,4 39,9 C40,12 36,13 34,12 Z" fill="#e8f0ff"/>
+  </g>
+  <path d="M9,10 L39,10 L35,44 L13,44 Z" fill="url(#bin)" stroke="#5b7790"/>
+  <path d="M9,10 L39,10 L35,44 L13,44 Z" fill="url(#mesh)" opacity=".7"/>
+  <ellipse cx="24" cy="10" rx="15" ry="3.5" fill="#d7e5f0" stroke="#5b7790" fill-opacity=".85"/>
+  <g fill="#2fa83a" stroke="#14701f" stroke-width=".6" stroke-linejoin="round">
+    <path d="M24,18 L28,24 L25.5,24 L23.5,21 L21.5,24 L19,24 Z"/>
+    <path d="M29,26 L31,31 L26,35 L26,32.5 L28.5,30.5 L27,27.5 Z"/>
+    <path d="M17,31 L21,35 L21,32.5 L23.5,32.5 L23.5,30 L19,30 Z"/>
+  </g>
+</svg>

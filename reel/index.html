@@ -1,0 +1,74 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>XP Cursor Loop</title>
+<link rel="stylesheet" href="../xp.css">
+<style>
+  html, body { margin: 0; background: #000; }
+  #stage { position: relative; width: 540px; height: 960px; overflow: hidden; }
+  #world { position: absolute; inset: 0; }
+  #desk { position: absolute; inset: 0; background: url(../assets/wallpaper-bliss.svg) center/cover; }
+  .deskicon { position: absolute; }
+  .win { position: absolute; left: 0; top: 0; display: none; min-width: 0; min-height: 0; }
+  .win .xp-titlebar { flex: none; }
+  .win .xp-menubar, .win .xp-addressbar, .win .xp-statusbar { flex: none; white-space: nowrap; overflow: hidden; }
+  .wbody { flex: 1; min-height: 0; background: #fff; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; padding: 8px; overflow: hidden; }
+  .wbody .xp-desk-icon { width: 62px; }
+  .wbody .xp-desk-icon img { width: 32px; height: 32px; }
+  .wbody .xp-desk-icon span { color: #000; text-shadow: none; }
+  .folder { position: absolute; left: 0; top: 0; width: 64px; display: none; transform-origin: 32px 20px; }
+  .folder img { width: 40px; height: 40px; }
+  .marq { position: absolute; display: none; border: 1px solid #316ac5; background: rgba(49, 106, 197, .28); }
+  .menu { position: absolute; display: none; min-width: 120px; }
+  #taskbar { position: absolute; left: 0; right: 0; bottom: 0; }
+  #tasks { flex: 1; display: flex; min-width: 0; overflow: hidden; padding-right: 4px; }
+  #tasks .xp-task { flex: 0 1 150px; min-width: 18px; }
+  #dialog { position: absolute; left: 114px; top: 380px; opacity: 0; }
+  #dialog .opts span.hl img { filter: brightness(1.25) drop-shadow(0 0 4px #fff); }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  #cursors { position: absolute; inset: 0; pointer-events: none; }
+  .cur { position: absolute; left: 0; top: 0; display: none; }
+  #hud { position: fixed; left: 550px; top: 10px; color: #9ad; font: 12px ui-monospace, monospace; white-space: pre; }
+</style></head>
+<body class="xp">
+<div id="stage">
+  <div id="world">
+    <div id="desk"></div>
+    <div id="icons"></div>
+    <div id="folders"></div>
+    <div id="wins"></div>
+    <div id="marqs"></div>
+    <div id="menus"></div>
+    <div id="taskbar" class="xp-taskbar">
+      <div class="xp-start"><img src="../assets/logo-flag.svg">start</div>
+      <div id="tasks"></div>
+      <div class="xp-tray"><img src="../assets/tray-network.svg" width="16"><img src="../assets/tray-volume.svg" width="16"><img src="../assets/icon-shield.svg" width="16">4:20 PM</div>
+    </div>
+  </div>
+  <div id="dialog" class="xp-shutdown">
+    <div class="head">Turn off computer <img src="../assets/logo-flag.svg"></div>
+    <div class="opts"><span><img src="../assets/icon-standby.svg">Stand By</span><span><img src="../assets/icon-power.svg">Turn Off</span><span id="restart"><img src="../assets/icon-restart.svg">Restart</span></div>
+    <div class="foot"><button class="xp-button">Cancel</button></div>
+  </div>
+  <div id="flash"></div>
+  <div id="cursors"></div>
+</div>
+<div id="hud"></div>
+<script src="events.js"></script>
+<script src="scene.js"></script>
+<script>
+  // ?preview → plays reel/loop.wav and drives render() from the audio clock (click to start).
+  if (new URLSearchParams(location.search).has('preview')) {
+    const audio = new Audio('loop.wav'); audio.loop = true;
+    const hud = document.getElementById('hud');
+    hud.textContent = 'click to play';
+    document.addEventListener('click', () => audio.paused ? audio.play() : audio.pause());
+    const tick = () => {
+      const t = audio.currentTime % REEL.duration;
+      window.render(t);
+      const b = REEL.bars.findLastIndex(x => x.t <= t), st = Math.floor((t - REEL.bars[b].t) / REEL.bars[b].len * 16);
+      hud.textContent = `t ${t.toFixed(3)}  frame ${Math.floor(t * REEL.fps)}\nbar ${b + 1}.${st}`;
+      requestAnimationFrame(tick);
+    };
+    window.sceneReady.then(tick);
+  }
+</script>
+</body></html>
