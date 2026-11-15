@@ -16,7 +16,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 // Cache every stage element now: after a pop-out they live in another document.
 const D = {};
-for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'splash', 'clock', 'traybpm', 'splashmsg', 'filewarn', 'xlayer'])
+for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'splash', 'clock', 'traybpm', 'splashmsg', 'filewarn', 'xlayer', 'aerobg', 'aerofx'])
   D[id] = document.getElementById(id);
 const $ = id => document.getElementById(id); // panel-only lookups
 let host = D.view, outWin = null, stageScale = 1;
@@ -34,6 +34,7 @@ const ACTS = {
   pulse: 'Window pulse', flash: 'Flash', invert: 'Invert', focus: 'Focus next window', layout: 'Next layout', rotate: 'Rotate windows',
   shuffle: 'Shuffle contents', step: 'Step one window', error: 'Error popup', folder: 'New Folder', click: 'Cursor clicks',
   clone: 'Clone cursor', hourglass: 'Hourglass flip', marquee: 'Marquee select', shake: 'Shake', glitch: 'Glitch', stutter: 'Video stutter',
+  dolphin: 'Dolphin leap', bubbles: 'Bubble burst',
 };
 const TRIGS = [['kick', 'Kick'], ['snare', 'Snr'], ['hat', 'Hat'], ['beat', 'Beat'], ['bar', 'Bar']];
 const LAYOUTS = ['grid', 'hero', 'cascade', 'nested', 'ring', 'strip', 'scatter', 'diagonal'];
@@ -41,8 +42,8 @@ const defaults = () => ({
   nWin: 4, layout: 'grid', barEvery: 2, cursors: 6, pixel: true, crt: true, icons: true, taskbar: true,
   contents: ['spectrum', 'milk', 'scope', 'fire', 'radial', 'plasma', 'stars', 'waterfall', 'mystify'],
   mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
-  matrix: { kick: ['pulse', 'folder', 'shake'], snare: ['focus', 'click', 'glitch'], hat: ['hourglass'], beat: [], bar: ['layout'] },
-  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false,
+  matrix: { kick: ['pulse', 'folder', 'shake'], snare: ['focus', 'click', 'glitch'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
+  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0,
 });
 function merge(d, s) {
   const o = { ...d, ...s, mods: { ...d.mods }, matrix: { ...d.matrix, ...(s.matrix || {}) }, sens: { ...d.sens, ...(s.sens || {}) } };
@@ -58,7 +59,7 @@ let S = merge(defaults(), store.get('xpvj') || {});
 let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('xpvj', S), 300); };
 
 // ---------- media ----------
-const media = []; let mediaN = 0, webcam = null;
+const media = []; let mediaN = 0, webcam = null, screenCap = null;
 const pool = $('media-pool');
 function addVideo(file) {
   const v = mk('video'); v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true;
@@ -77,16 +78,28 @@ async function toggleWebcam() {
   try {
     const s = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
     const v = mk('video'); v.muted = true; v.playsInline = true; v.srcObject = s; pool.append(v); await v.play();
-    webcam = { key: 'webcam', name: 'Webcam', el: v, cue: 0 };
+    webcam = { key: 'webcam', name: 'Webcam', el: v, cue: 0, live: true };
     const w = wins.find(w => !mediaOf(w.content)) || wins[0]; if (w) setContent(w, 'webcam');
     syncMediaUI();
   } catch (e) { status('Webcam: ' + e.message); }
 }
-const mediaOf = k => (k === 'webcam' ? webcam : media.find(m => m.key === k)) || null;
-const contentKeys = () => [...VIZ_KEYS, ...media.map(m => m.key), ...(webcam ? ['webcam'] : [])];
+// Share a screen/tab back into the stage: share this tab (or the pop-out) for the Zoom-style infinite mirror.
+async function toggleScreen() {
+  if (screenCap) { screenCap.el.srcObject.getTracks().forEach(t => t.stop()); screenCap.el.remove(); screenCap = null; wins.forEach(w => { if (w.content === 'screen') setContent(w, 'mirror'); }); syncMediaUI(); return; }
+  try {
+    const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include' });
+    const v = mk('video'); v.muted = true; v.playsInline = true; v.srcObject = s; pool.append(v); await v.play();
+    screenCap = { key: 'screen', name: 'Screen share', el: v, cue: 0, live: true };
+    s.getVideoTracks()[0].addEventListener('ended', () => { if (screenCap) toggleScreen(); });
+    const w = wins[active] || wins[0]; if (w) setContent(w, 'screen');
+    syncMediaUI();
+  } catch (e) { status('Screen share: ' + e.message); }
+}
+const mediaOf = k => (k === 'webcam' ? webcam : k === 'screen' ? screenCap : media.find(m => m.key === k)) || null;
+const contentKeys = () => [...VIZ_KEYS, ...media.map(m => m.key), ...(webcam ? ['webcam'] : []), ...(screenCap ? ['screen'] : [])];
 function contentInfo(k) {
   if (VIZ[k]) return { name: VIZ[k].name, title: VIZ[k].title, icon: VIZ[k].icon };
-  const m = mediaOf(k); return { name: m ? m.name : 'No media', title: `${m ? m.name : 'No media'} - Media Player`, icon: k === 'webcam' ? 'icon-user' : 'icon-image' };
+  const m = mediaOf(k); return { name: m ? m.name : 'No media', title: `${m ? m.name : 'No media'} - Media Player`, icon: k === 'webcam' ? 'icon-user' : k === 'screen' ? 'icon-network' : 'icon-image' };
 }
 function handleFiles(files, target) {
   let first = true;
@@ -219,6 +232,7 @@ const FOLDERS = {
   videos: { title: 'My Videos', icon: 'icon-folder-pictures', items: () => [
     ...media.map(m => ({ icon: 'icon-image', label: m.name, run: () => openContent(m.key) })),
     webcam ? { icon: 'icon-user', label: 'Webcam', run: () => openContent('webcam') } : { icon: 'icon-user', label: 'Start webcam', run: () => toggleWebcam() },
+    screenCap ? { icon: 'icon-network', label: 'Screen share', run: () => openContent('screen') } : { icon: 'icon-network', label: 'Share screen/tab…', run: () => toggleScreen() },
     { icon: 'icon-folder-open', label: 'Add videos…', run: () => $('vfile').click() }] },
   music: { title: 'My Music', icon: 'icon-folder-music', items: () => [
     { icon: 'icon-cd', label: 'Take some time', run: () => startSource('demo') },
@@ -486,7 +500,9 @@ const ACT = {
   marquee: s => spawnMarquee(s),
   shake: s => (shake = Math.max(shake, s)),
   glitch: s => wins.forEach(w => (w.glitch = Math.max(w.glitch, s))),
-  stutter: () => { const seen = new Set(); for (const w of wins) { const m = mediaOf(w.content); if (m && m !== webcam && !seen.has(m)) { seen.add(m); m.el.currentTime = m.cue; } } },
+  dolphin: s => { const n = s > 0.75 ? 2 + (Math.random() < 0.4) : 1; for (let i = 0; i < n; i++) AERO.leap(s, bodies(), i * 0.22); },
+  bubbles: s => AERO.burst(s),
+  stutter: () => { const seen = new Set(); for (const w of wins) { const m = mediaOf(w.content); if (m && !m.live && !seen.has(m)) { seen.add(m); m.el.currentTime = m.cue; } } },
 };
 const lamps = {}, HOLD = new Set(['layout', 'rotate', 'shuffle', 'step', 'click', 'clone', 'hourglass']);
 function fire(trig, s = 1) {
@@ -539,13 +555,35 @@ function glitchFx(g, w, h, gl) {
   }
 }
 
+// ---------- desktop composite (feeds Screen Mirror) ----------
+const comp = mk('canvas'); comp.width = 640; comp.height = 360; const cg = comp.getContext('2d');
+const wallImg = new Image();
+fetch(AS('wallpaper-bliss')).then(r => r.text()).then(t => { wallImg.src = 'data:image/svg+xml,' + encodeURIComponent(t.replace('<svg ', '<svg width="1280" height="720" ')); }).catch(() => {});
+function bodyRect(w) { const r = w.cur; return { x: r.x + 4, y: r.y + 30, w: r.w - 8, h: r.h - 52 }; }
+const bodies = () => wins.filter(w => !w.min).map(w => ({ rect: () => bodyRect(w) }));
+function buildComposite() {
+  const k = 0.5, aero = S.theme === 'aero';
+  if (S.wall !== 'bliss') cg.drawImage(D.aerobg, 0, 0, 640, 360);
+  else if (wallImg.complete && wallImg.naturalWidth) cg.drawImage(wallImg, 0, 0, 640, 360);
+  else { cg.fillStyle = '#4a8ee0'; cg.fillRect(0, 0, 640, 360); }
+  for (const w of wins.filter(w => !w.min).sort((a, b) => a.z - b.z)) {
+    const r = w.cur, b = bodyRect(w);
+    cg.fillStyle = aero ? 'rgba(200,235,255,.8)' : '#0a5ce8'; cg.fillRect(r.x * k, r.y * k, r.w * k, r.h * k);
+    cg.fillStyle = aero ? 'rgba(235,248,255,.85)' : '#ece9d8'; cg.fillRect(r.x * k, (r.y + r.h - 22) * k, r.w * k, 22 * k);
+    cg.drawImage(w.cv, b.x * k, b.y * k, b.w * k, b.h * k);
+  }
+  cg.drawImage(D.aerofx, 0, 0, 640, 360);
+  cg.fillStyle = aero ? 'rgba(10,40,70,.7)' : '#245edb'; cg.fillRect(0, DH * k, 640, TB * k);
+}
+
 // ---------- per-frame update ----------
 let last = performance.now(), statT = 0, clockT = 0;
 function frame() {
   const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
   A.update(dt);
   for (const k in MODS) M[k] = srcVal(S.mods[k].src) * S.mods[k].amt;
-  const X = { dt, t: T, speed: 0.6 + M.vizSpeed * 1.6 };
+  const X = { dt, t: T, speed: 0.6 + M.vizSpeed * 1.6, stage: null };
+  if (wins.some(w => w.content === 'mirror' && !w.min)) { buildComposite(); X.stage = comp; }
   const settleK = 1 - Math.exp(-dt * 11), q = (S.pixel ? 0.5 : 1) * Math.max(0.5, stageScale);
   const updStatus = T - statT > 0.25; if (updStatus) statT = T;
 
@@ -577,10 +615,12 @@ function frame() {
     if (filt !== w.filt) { w.cv.style.filter = filt; w.filt = filt; }
     if (updStatus) {
       w.s1.textContent = contentInfo(w.content).name;
-      const m = mediaOf(w.content), t = m && m !== webcam ? m.el.currentTime : T;
-      w.s2.textContent = m && m === webcam ? 'LIVE' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+      const m = mediaOf(w.content), t = m && !m.live ? m.el.currentTime : T;
+      w.s2.textContent = m && m.live ? 'LIVE' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     }
   });
+
+  AERO.frame(dt, A, { wall: S.wall, bubbles: S.bubbles });
 
   for (let i = curs.length - 1; i >= 0; i--) {
     const c = curs[i];
@@ -728,6 +768,13 @@ function buildPanel() {
   for (const [id, key] of [['pixel', 'pixel'], ['crtc', 'crt'], ['iconsc', 'icons'], ['taskc', 'taskbar']])
     $(id).addEventListener('change', e => { S[key] = e.target.checked; applyScene(); save(); });
   $('manualc').addEventListener('change', e => setManual(e.target.checked));
+  $('screen').addEventListener('click', toggleScreen);
+  $('theme').addEventListener('change', e => { S.theme = e.target.value; applyScene(); save(); });
+  $('wall').addEventListener('change', e => { S.wall = e.target.value; applyScene(); save(); });
+  $('bubbles').addEventListener('input', e => { S.bubbles = +e.target.value; save(); });
+  $('dolphinbtn').addEventListener('click', () => ACT.dolphin(1));
+  $('burstbtn').addEventListener('click', () => ACT.bubbles(1));
+  $('aeropreset').addEventListener('click', goAero);
   $('popout').addEventListener('click', popOut);
   $('fs').addEventListener('click', fullscreen);
   $('pclose').addEventListener('click', () => toggleUI(false));
@@ -750,9 +797,10 @@ function syncSlots() {
   wins.forEach((w, i) => { const s = el.querySelector(`[data-slot="${i}"]`); if (s && s.value !== w.content) s.value = w.content; });
 }
 function syncMediaUI() {
-  $('vids').innerHTML = [...media, ...(webcam ? [webcam] : [])].map(m => `<div class="vid"><img src="${AS(m === webcam ? 'icon-user' : 'icon-image')}" width="16"><span title="${esc(m.name)}">${esc(m.name)}</span><button class="xp-button" data-rm="${esc(m.key)}">✕</button></div>`).join('');
-  $('vids').querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => (b.dataset.rm === 'webcam' ? toggleWebcam() : removeVideo(b.dataset.rm))));
+  $('vids').innerHTML = [...media, ...(webcam ? [webcam] : []), ...(screenCap ? [screenCap] : [])].map(m => `<div class="vid"><img src="${AS(contentInfo(m.key).icon)}" width="16"><span title="${esc(m.name)}">${esc(m.name)}</span><button class="xp-button" data-rm="${esc(m.key)}">✕</button></div>`).join('');
+  $('vids').querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => (b.dataset.rm === 'webcam' ? toggleWebcam() : b.dataset.rm === 'screen' ? toggleScreen() : removeVideo(b.dataset.rm))));
   $('cam').textContent = webcam ? 'Stop webcam' : 'Webcam';
+  $('screen').textContent = screenCap ? 'Stop screen share' : 'Share screen/tab';
   syncSlots(); refreshExplorer();
 }
 function syncUI() {
@@ -764,11 +812,12 @@ function syncUI() {
   document.querySelectorAll('#mx input').forEach(c => (c.checked = (S.matrix[c.dataset.t] || []).includes(c.dataset.a)));
   for (const k in MODS) { document.querySelector(`[data-ms="${k}"]`).value = S.mods[k].src; document.querySelector(`[data-ma="${k}"]`).value = S.mods[k].amt; }
   $('ncur').value = S.cursors; $('ncurv').textContent = S.cursors;
-  $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar; $('manualc').checked = S.manual;
+  $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar; $('manualc').checked = S.manual; $('theme').value = S.theme; $('wall').value = S.wall; $('bubbles').value = S.bubbles;
   document.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('has', !!store.get('xpvj.p' + b.dataset.p)));
 }
 function applyScene() {
-  D.stage.classList.toggle('manual', S.manual); D.stage.classList.toggle('pixel', S.pixel); D.stage.classList.toggle('noicons', !S.icons); D.stage.classList.toggle('notaskbar', !S.taskbar);
+  D.stage.classList.toggle('manual', S.manual); D.stage.classList.toggle('aero', S.theme === 'aero');
+  D.stage.classList.remove('wall-aqua', 'wall-meadow'); if (S.wall !== 'bliss') D.stage.classList.add('wall-' + S.wall); D.stage.classList.toggle('pixel', S.pixel); D.stage.classList.toggle('noicons', !S.icons); D.stage.classList.toggle('notaskbar', !S.taskbar);
   relayout();
 }
 function applyAll() {
@@ -776,6 +825,12 @@ function applyAll() {
   setNWin(S.nWin);
   wins.forEach((w, i) => { const k = S.contents[i]; if (k && k !== w.content && (VIZ[k] || mediaOf(k))) setContent(w, k); });
   setCursorCount(S.cursors); applyScene(); syncUI();
+}
+function goAero() {
+  S.theme = 'aero'; S.wall = 'aqua'; S.bubbles = 0.5;
+  for (const [t, a] of [['bar', 'dolphin'], ['kick', 'bubbles']]) if (!S.matrix[t].includes(a)) S.matrix[t].push(a);
+  ['aurora', 'bubbles', 'mirror', 'radial'].forEach((k, i) => { if (wins[i]) setContent(wins[i], k); });
+  applyScene(); syncUI(); save(); ACT.dolphin(1);
 }
 function randomize() {
   const ks = contentKeys(), vids = ks.filter(k => !VIZ[k]);
@@ -792,7 +847,8 @@ function onKey(e) {
     h: () => toggleUI(), f: fullscreen, p: popOut, t: () => { A.tap(); S.autoBpm = false; syncUI(); }, y: () => A.resync(),
     ' ': () => ACT.flash(1), b: () => D.stage.classList.toggle('blackout'), i: ACT.invert, g: () => ACT.glitch(1), x: () => ACT.error(1),
     n: () => ACT.folder(1), c: () => ACT.clone(1), q: () => A.trigger('kick', 1), w: () => A.trigger('snare', 1), e: () => A.trigger('hat', 1),
-    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
+    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), d: () => ACT.dolphin(1), u: () => ACT.bubbles(1),
+    a: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); }, '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
   };
   if (map[k]) { e.preventDefault(); map[k](); }
   else if (k >= '1' && k <= '8') { S.layout = LAYOUTS[+k - 1]; solo = null; relayout(); syncUI(); save(); }
@@ -809,6 +865,7 @@ document.addEventListener('fullscreenchange', fit);
 // ---------- boot ----------
 if (location.protocol === 'file:') D.filewarn.hidden = false;
 buildPanel();
+AERO.init(D.aerobg, D.aerofx);
 loadCursors();
 D.tasks.addEventListener('click', e => {
   const w = wins[e.target.closest('[data-i]')?.dataset.i]; if (!w) return;

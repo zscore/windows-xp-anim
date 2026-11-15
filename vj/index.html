@@ -10,6 +10,7 @@
   <div id="stage" class="pixel">
     <div id="world">
       <div id="desk"></div>
+      <canvas id="aerobg"></canvas>
       <div id="icons">
         <div class="xp-desk-icon" data-open="root"><img src="../assets/icon-computer.svg"><span>My Computer</span></div>
         <div class="xp-desk-icon" data-open="viz"><img src="../assets/icon-folder.svg"><span>My Documents</span></div>
@@ -22,6 +23,7 @@
       <div id="wins"></div>
       <div id="errors"></div>
       <div id="xlayer"></div>
+      <canvas id="aerofx"></canvas>
       <div id="marqs"></div>
       <div id="taskbar" class="xp-taskbar">
         <div class="xp-start"><img src="../assets/logo-flag.svg">start</div>
@@ -87,9 +89,17 @@
     </fieldset>
 
     <fieldset><legend>Videos</legend>
-      <div class="row"><button class="xp-button" id="addvid">Add videos…</button><button class="xp-button" id="cam">Webcam</button></div>
+      <div class="row"><button class="xp-button" id="addvid">Add videos…</button><button class="xp-button" id="cam">Webcam</button><button class="xp-button" id="screen">Share screen/tab</button></div>
+      <div style="color:#666">Share this tab (or the pop-out window) and show it in a window for the Zoom-style infinite mirror. The <b>Screen Mirror</b> content does a similar tunnel with no sharing.</div>
       <div id="vids"></div>
       <div style="color:#666">Or drag video files anywhere onto the page.</div>
+    </fieldset>
+
+    <fieldset><legend>Frutiger Aero</legend>
+      <div class="row"><button class="xp-button" id="aeropreset">✨ Go full Aero</button><button class="xp-button" id="dolphinbtn">🐬 Dolphin (D)</button><button class="xp-button" id="burstbtn">🫧 Bubbles (U)</button></div>
+      <div class="row"><span class="l">Theme (A)</span><select id="theme" class="grow"><option value="luna">XP Luna</option><option value="aero">Aero glass</option></select></div>
+      <div class="row"><span class="l">Wallpaper</span><select id="wall" class="grow"><option value="bliss">Bliss</option><option value="aqua">Aqua ocean (animated)</option><option value="meadow">Meadow sky (animated)</option></select></div>
+      <div class="row"><span class="l">Ambient bubbles</span><input type="range" id="bubbles" min="0" max="1" step="0.05"></div>
     </fieldset>
 
     <fieldset><legend>Triggers (transient → action)</legend>
@@ -123,7 +133,7 @@
         <div><b>H</b> hide panel</div><div><b>F</b> fullscreen</div><div><b>P</b> pop out</div><div><b>T</b> tap tempo</div>
         <div><b>Y</b> beat 1 now</div><div><b>1–8</b> layouts</div><div><b>L</b> next layout</div><div><b>[ ]</b> windows −/+</div>
         <div><b>R</b> randomize</div><div><b>Q W E</b> fake kick/snare/hat</div><div><b>Space</b> flash</div><div><b>B</b> blackout</div>
-        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div>
+        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>A</b> Aero theme</div>
       </div>
     </fieldset>
   </div>
@@ -136,5 +146,6 @@
 
 <script src="audio.js"></script>
 <script src="viz.js"></script>
+<script src="aero.js"></script>
 <script src="vj.js"></script>
 </body></html>
