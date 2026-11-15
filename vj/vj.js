@@ -16,7 +16,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 // Cache every stage element now: after a pop-out they live in another document.
 const D = {};
-for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'splash', 'clock', 'traybpm', 'splashmsg', 'filewarn'])
+for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'splash', 'clock', 'traybpm', 'splashmsg', 'filewarn', 'xlayer'])
   D[id] = document.getElementById(id);
 const $ = id => document.getElementById(id); // panel-only lookups
 let host = D.view, outWin = null, stageScale = 1;
@@ -42,7 +42,7 @@ const defaults = () => ({
   contents: ['spectrum', 'milk', 'scope', 'fire', 'radial', 'plasma', 'stars', 'waterfall', 'mystify'],
   mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
   matrix: { kick: ['pulse', 'folder', 'shake'], snare: ['focus', 'click', 'glitch'], hat: ['hourglass'], beat: [], bar: ['layout'] },
-  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true,
+  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false,
 });
 function merge(d, s) {
   const o = { ...d, ...s, mods: { ...d.mods }, matrix: { ...d.matrix, ...(s.matrix || {}) }, sens: { ...d.sens, ...(s.sens || {}) } };
@@ -114,7 +114,12 @@ function mkWin(i) {
     pulse: 0, glitch: 0, born: T, z: zTop++, css: '', filt: '' };
   w.g = w.cv.getContext('2d');
   el.addEventListener('contextmenu', e => { e.preventDefault(); stepContent(w, e.shiftKey ? -1 : 1); });
-  q('.xp-titlebar').addEventListener('dblclick', () => { solo = solo === w ? null : w; relayout(); });
+  q('.xp-titlebar').addEventListener('dblclick', e => { if (!e.target.closest('.xp-controls')) maximizeWin(w); });
+  const [bMin, bMax, bClose] = el.querySelectorAll('.xp-btn-ctl');
+  bMin.addEventListener('click', () => minimizeWin(w));
+  bMax.addEventListener('click', () => maximizeWin(w));
+  bClose.addEventListener('click', () => removeWin(w));
+  attachDrag(el, () => w.tgt, r => { w.tgt = r; w.cur = { ...r }; w.max = null; }, () => setActive(w));
   el.addEventListener('dragover', e => e.preventDefault());
   el.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); document.body.classList.remove('dragging'); handleFiles(e.dataTransfer.files, w); });
   D.wins.append(el);
@@ -126,7 +131,152 @@ function setContent(w, k) {
   S.contents[w.i] = k; save(); updateTasks(); syncSlots();
 }
 function updateTasks() {
-  D.tasks.innerHTML = wins.map((w, i) => { const inf = contentInfo(w.content); return `<div class="xp-task${i === active ? ' active' : ''}"><img src="${AS(inf.icon)}">${esc(inf.name)}</div>`; }).join('');
+  D.tasks.innerHTML = wins.map((w, i) => { const inf = contentInfo(w.content); return `<div class="xp-task${i === active && !w.min ? ' active' : ''}${w.min ? ' min' : ''}" data-i="${i}"><img src="${AS(inf.icon)}">${esc(inf.name)}</div>`; }).join('');
+}
+
+// ---------- direct manipulation (your own mouse) ----------
+const DESK = () => ({ x: 0, y: 0, w: SW, h: DH });
+const MINW = 170, MINH = 110;
+function setActive(w) {
+  const i = wins.indexOf(w); if (i < 0) return;
+  active = i; w.z = ++zTop; updateTasks();
+}
+function minimizeWin(w) {
+  w.min = true;
+  if (wins[active] === w) { const next = wins.findIndex(x => !x.min); if (next >= 0) active = next; }
+  updateTasks();
+}
+function restoreWin(w) { w.min = false; w.born = T; setActive(w); }
+function maximizeWin(w) {
+  if (w.max) { w.tgt = w.max; w.max = null; } else { w.max = { ...w.tgt }; w.tgt = DESK(); }
+  setActive(w);
+}
+const recycled = [];
+function removeWin(w) {
+  const i = wins.indexOf(w); if (i < 0) return;
+  recycled.unshift(w.content); recycled.length = Math.min(recycled.length, 12);
+  w.el.remove(); wins.splice(i, 1); wins.forEach((x, j) => (x.i = j));
+  const rest = S.contents.filter((_, j) => j !== i);
+  S.contents = rest.concat(defaults().contents.slice(rest.length));
+  S.nWin = wins.length; active = clamp(active > i ? active - 1 : active, 0, Math.max(0, wins.length - 1));
+  updateTasks(); syncSlots(); syncUI(); save(); refreshExplorer();
+}
+let casc = 0;
+function openContent(key) {
+  if (wins.length >= 9) { const w = wins[active]; setContent(w, key); w.min = false; w.pulse = 1; setActive(w); return; }
+  const w = mkWin(wins.length); wins.push(w);
+  const k = casc++ % 8; w.tgt = { x: 150 + k * 36, y: 24 + k * 30, w: 540, h: 360 }; w.cur = { ...w.tgt }; w.born = T;
+  setContent(w, key); S.nWin = wins.length; setActive(w); syncUI(); save();
+}
+function toStage(e) { const r = D.stage.getBoundingClientRect(); return { x: (e.clientX - r.left) / stageScale, y: (e.clientY - r.top) / stageScale }; }
+// Edge hit-test against the element's on-screen box (windows pulse-scale, so the layout rect is not what you see).
+function edgeMode(el, e) {
+  const b = el.getBoundingClientRect(), lx = e.clientX - b.left, ly = e.clientY - b.top, E = 8;
+  const m = (ly < 5 ? 'n' : ly > b.height - E ? 's' : '') + (lx > b.width - E ? 'e' : lx < E ? 'w' : '');
+  return m || null;
+}
+const CURVAR = { n: 'ns', s: 'ns', e: 'ew', w: 'ew', se: 'nwse', nw: 'nwse', ne: 'nesw', sw: 'nesw' };
+// Drag by the title bar, resize from any edge/corner. getRect/setRect are in stage coordinates.
+function attachDrag(el, getRect, setRect, onFocus) {
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    onFocus();
+    if (e.target.closest('.xp-controls, .xp-button, [data-n], select, input')) return;
+    const p0 = toStage(e), r0 = { ...getRect() };
+    const mode = edgeMode(el, e) || (e.target.closest('.xp-titlebar') ? 'move' : null);
+    if (!mode) return;
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    const mv = ev => {
+      const q = toStage(ev), dx = q.x - p0.x, dy = q.y - p0.y, n = { ...r0 };
+      if (mode === 'move') { n.x += dx; n.y = clamp(r0.y + dy, -10, DH - 30); }
+      else {
+        if (mode.includes('e')) n.w = Math.max(MINW, r0.w + dx);
+        if (mode.includes('s')) n.h = Math.max(MINH, r0.h + dy);
+        if (mode.includes('w')) { n.w = Math.max(MINW, r0.w - dx); n.x = r0.x + r0.w - n.w; }
+        if (mode.includes('n')) { n.h = Math.max(MINH, r0.h - dy); n.y = r0.y + r0.h - n.h; }
+      }
+      setRect(n);
+    };
+    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+  el.addEventListener('pointermove', e => {
+    if (e.buttons) return;
+    const m = edgeMode(el, e);
+    const c = m ? `var(--cur-${CURVAR[m]}), ${CURVAR[m]}-resize` : '';
+    if (el.style.cursor !== c) el.style.cursor = c;
+  });
+}
+
+// Explorer window for browsing and launching content from inside the stage.
+const EX = { el: null, rect: { x: 180, y: 70, w: 500, h: 340 }, path: 'root', back: [], open: false };
+const FOLDERS = {
+  root: { title: 'My Computer', icon: 'icon-computer', items: () => [
+    { icon: 'icon-folder', label: 'Visualizations', go: 'viz' }, { icon: 'icon-folder-pictures', label: 'My Videos', go: 'videos' },
+    { icon: 'icon-folder-music', label: 'My Music', go: 'music' }, { icon: 'icon-recycle', label: 'Recycle Bin', go: 'bin' },
+    { icon: 'icon-settings', label: 'VJ Control Panel', run: () => toggleUI(true) }] },
+  viz: { title: 'Visualizations', icon: 'icon-folder-open', items: () => VIZ_KEYS.map(k => ({ icon: VIZ[k].icon, label: VIZ[k].name, run: () => openContent(k) })) },
+  videos: { title: 'My Videos', icon: 'icon-folder-pictures', items: () => [
+    ...media.map(m => ({ icon: 'icon-image', label: m.name, run: () => openContent(m.key) })),
+    webcam ? { icon: 'icon-user', label: 'Webcam', run: () => openContent('webcam') } : { icon: 'icon-user', label: 'Start webcam', run: () => toggleWebcam() },
+    { icon: 'icon-folder-open', label: 'Add videos…', run: () => $('vfile').click() }] },
+  music: { title: 'My Music', icon: 'icon-folder-music', items: () => [
+    { icon: 'icon-cd', label: 'Take some time', run: () => startSource('demo') },
+    { icon: 'icon-cd', label: 'Last beach party of the summer', run: () => startSource('demo2') },
+    { icon: 'icon-document', label: 'Open audio file…', run: () => startSource('file') },
+    { icon: 'icon-network', label: 'Microphone / line-in', run: () => startSource('mic') },
+    { icon: 'icon-internet', label: 'Browser tab audio', run: () => startSource('tab') }] },
+  bin: { title: 'Recycle Bin', icon: 'icon-recycle', items: () => recycled.map((k, j) => ({ icon: contentInfo(k).icon, label: contentInfo(k).name, run: () => { recycled.splice(j, 1); if (VIZ[k] || mediaOf(k)) openContent(k); refreshExplorer(); } })) },
+};
+let exItems = [];
+function renderExplorer() {
+  const F = FOLDERS[EX.path]; exItems = F.items();
+  EX.el.innerHTML = `<div class="xp-titlebar"><img class="icon" src="${AS(F.icon)}"><span class="xp-title">${F.title}</span>
+    <div class="xp-controls"><span class="xp-btn-ctl" data-ctl="min"><img src="${AS('ctl-min')}" width="13"></span><span class="xp-btn-ctl" data-ctl="max"><img src="${AS('ctl-max')}" width="13"></span><span class="xp-btn-ctl close" data-ctl="close"><img src="${AS('ctl-close')}" width="13"></span></div></div>
+    <div class="xp-menubar"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Tools</span><span>Help</span></div>
+    <div class="xp-addressbar"><button class="xp-button up" data-ctl="up"${EX.path === 'root' ? ' disabled' : ''}>⬆ Up</button>Address <span class="xp-input"><img src="${AS(F.icon)}">${F.title}</span></div>
+    <div class="xbody">${exItems.map((it, j) => `<div class="xp-desk-icon" data-n="${j}"><img src="${AS(it.icon)}"><span>${esc(it.label)}</span></div>`).join('') || '<div class="empty">This folder is empty.</div>'}</div>
+    <div class="xp-statusbar"><span>${exItems.length} objects</span><span style="flex:.5">Double-click to open</span></div>`;
+}
+function applyExRect() { const r = EX.rect; Object.assign(EX.el.style, { transform: `translate(${r.x}px,${r.y}px)`, width: r.w + 'px', height: r.h + 'px' }); }
+function openExplorer(path = 'root') {
+  if (!EX.el) {
+    EX.el = mk('div', 'xp-window xwin'); D.xlayer.append(EX.el);
+    attachDrag(EX.el, () => EX.rect, r => { EX.rect = r; EX.max = null; applyExRect(); }, () => (EX.el.style.zIndex = ++zTop));
+    EX.el.addEventListener('click', e => {
+      const c = e.target.closest('[data-ctl]')?.dataset.ctl;
+      if (c === 'close' || c === 'min') { EX.el.style.display = 'none'; EX.open = false; }
+      else if (c === 'max') { if (EX.max) { EX.rect = EX.max; EX.max = null; } else { EX.max = EX.rect; EX.rect = DESK(); } applyExRect(); }
+      else if (c === 'up') { EX.path = EX.back.pop() || 'root'; renderExplorer(); }
+      const it = e.target.closest('[data-n]');
+      if (it) { EX.el.querySelectorAll('[data-n].selected').forEach(x => x.classList.remove('selected')); it.classList.add('selected'); }
+    });
+    EX.el.addEventListener('dblclick', e => {
+      const it = exItems[e.target.closest('[data-n]')?.dataset.n]; if (!it) return;
+      if (it.go) { EX.back.push(EX.path); EX.path = it.go; renderExplorer(); } else it.run();
+    });
+    EX.el.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  if (EX.path !== path) { EX.back = path === 'root' ? [] : ['root']; EX.path = path; }
+  renderExplorer(); applyExRect();
+  EX.el.style.display = ''; EX.el.style.zIndex = ++zTop; EX.open = true;
+}
+function refreshExplorer() { if (EX.open) renderExplorer(); }
+
+function setManual(on) {
+  S.manual = on; D.stage.classList.toggle('manual', on); syncUI(); save();
+  status(on ? 'Manual: your mouse drives the desktop. Auto cursors and layout changes are paused (M to switch back).' : 'Auto: cursors and layout changes are back.');
+}
+// Inline the cursor SVGs with explicit sizes so CSS can use them (the files have only a viewBox).
+async function loadCursors() {
+  const defs = { arrow: [22, 30, 1.5, 1.5], ns: [24, 24, 12, 12], ew: [24, 24, 12, 12], nwse: [24, 24, 12, 12], nesw: [24, 24, 12, 12] }, K = 1.3;
+  for (const [k, [w, h, hx, hy]] of Object.entries(defs)) {
+    try {
+      const svg = await (await fetch(AS(k === 'arrow' ? 'cursor-arrow' : 'cursor-resize-' + k))).text();
+      const sized = svg.replace('<svg ', `<svg width="${Math.round(w * K)}" height="${Math.round(h * K)}" `);
+      D.stage.style.setProperty('--cur-' + k, `url("data:image/svg+xml,${encodeURIComponent(sized)}") ${Math.round(hx * K)} ${Math.round(hy * K)}`);
+    } catch {}
+  }
 }
 function stepContent(w, dir = 1) {
   const ks = contentKeys(); setContent(w, ks[(ks.indexOf(w.content) + dir + ks.length) % ks.length]);
@@ -338,9 +488,9 @@ const ACT = {
   glitch: s => wins.forEach(w => (w.glitch = Math.max(w.glitch, s))),
   stutter: () => { const seen = new Set(); for (const w of wins) { const m = mediaOf(w.content); if (m && m !== webcam && !seen.has(m)) { seen.add(m); m.el.currentTime = m.cue; } } },
 };
-const lamps = {};
+const lamps = {}, HOLD = new Set(['layout', 'rotate', 'shuffle', 'step', 'click', 'clone', 'hourglass']);
 function fire(trig, s = 1) {
-  for (const a of S.matrix[trig] || []) ACT[a]?.(s);
+  for (const a of S.matrix[trig] || []) if (!(S.manual && HOLD.has(a))) ACT[a]?.(s);
   lamps[trig] = T;
 }
 A.on('kick', s => fire('kick', s));
@@ -400,6 +550,8 @@ function frame() {
   const updStatus = T - statT > 0.25; if (updStatus) statT = T;
 
   wins.forEach((w, idx) => {
+    if (w.min !== w.hid) { w.el.style.display = w.min ? 'none' : ''; w.hid = w.min; }
+    if (w.min) return;
     let moving = false;
     for (const p of ['x', 'y', 'w', 'h']) { const d = w.tgt[p] - w.cur[p]; w.cur[p] += d * settleK; if (Math.abs(d) > 1.5) moving = true; }
     w.pulse *= Math.exp(-dt * 8); w.glitch *= Math.exp(-dt * 6);
@@ -479,7 +631,6 @@ function popOut() {
   host = d.getElementById('view'); host.append(D.stage);
   document.body.classList.add('popped');
   outWin.addEventListener('resize', fit); outWin.addEventListener('keydown', onKey);
-  outWin.addEventListener('dblclick', () => fullscreen());
   outWin.addEventListener('pagehide', () => { host = D.view; D.view.append(D.stage); document.body.classList.remove('popped'); outWin = null; fit(); requestAnimationFrame(frame); });
   setTimeout(fit, 50); fit();
   outWin.requestAnimationFrame(frame);
@@ -576,6 +727,7 @@ function buildPanel() {
   $('ncur').addEventListener('input', e => { setCursorCount(+e.target.value); syncUI(); save(); });
   for (const [id, key] of [['pixel', 'pixel'], ['crtc', 'crt'], ['iconsc', 'icons'], ['taskc', 'taskbar']])
     $(id).addEventListener('change', e => { S[key] = e.target.checked; applyScene(); save(); });
+  $('manualc').addEventListener('change', e => setManual(e.target.checked));
   $('popout').addEventListener('click', popOut);
   $('fs').addEventListener('click', fullscreen);
   $('pclose').addEventListener('click', () => toggleUI(false));
@@ -601,7 +753,7 @@ function syncMediaUI() {
   $('vids').innerHTML = [...media, ...(webcam ? [webcam] : [])].map(m => `<div class="vid"><img src="${AS(m === webcam ? 'icon-user' : 'icon-image')}" width="16"><span title="${esc(m.name)}">${esc(m.name)}</span><button class="xp-button" data-rm="${esc(m.key)}">✕</button></div>`).join('');
   $('vids').querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => (b.dataset.rm === 'webcam' ? toggleWebcam() : removeVideo(b.dataset.rm))));
   $('cam').textContent = webcam ? 'Stop webcam' : 'Webcam';
-  syncSlots();
+  syncSlots(); refreshExplorer();
 }
 function syncUI() {
   $('gain').value = S.gain; $('gainv').textContent = S.gain.toFixed(2);
@@ -612,11 +764,11 @@ function syncUI() {
   document.querySelectorAll('#mx input').forEach(c => (c.checked = (S.matrix[c.dataset.t] || []).includes(c.dataset.a)));
   for (const k in MODS) { document.querySelector(`[data-ms="${k}"]`).value = S.mods[k].src; document.querySelector(`[data-ma="${k}"]`).value = S.mods[k].amt; }
   $('ncur').value = S.cursors; $('ncurv').textContent = S.cursors;
-  $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar;
+  $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar; $('manualc').checked = S.manual;
   document.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('has', !!store.get('xpvj.p' + b.dataset.p)));
 }
 function applyScene() {
-  D.stage.classList.toggle('pixel', S.pixel); D.stage.classList.toggle('noicons', !S.icons); D.stage.classList.toggle('notaskbar', !S.taskbar);
+  D.stage.classList.toggle('manual', S.manual); D.stage.classList.toggle('pixel', S.pixel); D.stage.classList.toggle('noicons', !S.icons); D.stage.classList.toggle('notaskbar', !S.taskbar);
   relayout();
 }
 function applyAll() {
@@ -640,7 +792,7 @@ function onKey(e) {
     h: () => toggleUI(), f: fullscreen, p: popOut, t: () => { A.tap(); S.autoBpm = false; syncUI(); }, y: () => A.resync(),
     ' ': () => ACT.flash(1), b: () => D.stage.classList.toggle('blackout'), i: ACT.invert, g: () => ACT.glitch(1), x: () => ACT.error(1),
     n: () => ACT.folder(1), c: () => ACT.clone(1), q: () => A.trigger('kick', 1), w: () => A.trigger('snare', 1), e: () => A.trigger('hat', 1),
-    r: randomize, l: ACT.layout, '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
+    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
   };
   if (map[k]) { e.preventDefault(); map[k](); }
   else if (k >= '1' && k <= '8') { S.layout = LAYOUTS[+k - 1]; solo = null; relayout(); syncUI(); save(); }
@@ -657,6 +809,17 @@ document.addEventListener('fullscreenchange', fit);
 // ---------- boot ----------
 if (location.protocol === 'file:') D.filewarn.hidden = false;
 buildPanel();
+loadCursors();
+D.tasks.addEventListener('click', e => {
+  const w = wins[e.target.closest('[data-i]')?.dataset.i]; if (!w) return;
+  if (w.min) restoreWin(w); else if (wins[active] === w) minimizeWin(w); else setActive(w);
+});
+D.stage.querySelector('.xp-start').addEventListener('click', () => openExplorer('root'));
+D.icons.addEventListener('click', e => { const ic = e.target.closest('[data-open]'); D.icons.querySelectorAll('.selected').forEach(x => x.classList.remove('selected')); ic?.classList.add('selected'); });
+D.icons.addEventListener('dblclick', e => { const o = e.target.closest('[data-open]')?.dataset.open; if (o === 'panel') toggleUI(true); else if (o) openExplorer(o); });
+D.desk.addEventListener('pointerdown', () => D.icons.querySelectorAll('.selected').forEach(x => x.classList.remove('selected')));
+D.folders.addEventListener('dblclick', e => { if (e.target.closest('.folder')) openContent(pick(VIZ_KEYS)); });
+D.stage.addEventListener('pointerdown', e => { if (S.manual && e.button === 0) { const p = toStage(e); ripple(p.x, p.y); } }, true);
 applyAll();
 syncMediaUI();
 fit();

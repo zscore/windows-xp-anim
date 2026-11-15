@@ -86,3 +86,20 @@ table.md td:nth-child(3) input { width: 100%; }
 .presets .xp-button.has { font-weight: bold; }
 #dropzone { position: fixed; inset: 0; display: none; place-items: center; z-index: 100; background: rgba(49,106,197,.35); color: #fff; font: bold 28px "Trebuchet MS", sans-serif; text-shadow: 1px 1px 3px #000; pointer-events: none; }
 body.dragging #dropzone { display: grid; }
+
+/* ---------- manual mode / explorer ---------- */
+#stage.manual { cursor: var(--cur-arrow), default; }
+#cursors { transition: opacity .3s; }
+#stage.manual #cursors { opacity: 0; }
+.err, .marq, .rip, .folder span { pointer-events: none; }
+#icons .xp-desk-icon, .folder { user-select: none; }
+.xwin { position: absolute; left: 0; top: 0; display: flex; }
+.xwin .xp-titlebar, .xwin .xp-menubar, .xwin .xp-addressbar, .xwin .xp-statusbar { flex: none; user-select: none; }
+.xwin .xp-addressbar .up { min-width: 0; height: 21px; padding: 0 8px; margin-right: 4px; }
+.xbody { flex: 1; min-height: 0; background: #fff; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px; padding: 12px; overflow: auto; user-select: none; }
+.xbody .xp-desk-icon { width: 88px; }
+.xbody .xp-desk-icon img { width: 36px; height: 36px; }
+.xbody .xp-desk-icon span { color: #000; text-shadow: none; padding: 0 2px; }
+.xbody .xp-desk-icon.selected span { background: #316ac5; color: #fff; }
+.xbody .empty { color: #888; padding: 16px; }
+#tasks .xp-task.min { opacity: .75; }

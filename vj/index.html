@@ -11,15 +11,17 @@
     <div id="world">
       <div id="desk"></div>
       <div id="icons">
-        <div class="xp-desk-icon"><img src="../assets/icon-computer.svg"><span>My Computer</span></div>
-        <div class="xp-desk-icon"><img src="../assets/icon-folder.svg"><span>My Documents</span></div>
-        <div class="xp-desk-icon"><img src="../assets/icon-folder-music.svg"><span>My Music</span></div>
-        <div class="xp-desk-icon"><img src="../assets/icon-folder-pictures.svg"><span>My Videos</span></div>
-        <div class="xp-desk-icon"><img src="../assets/icon-recycle.svg"><span>Recycle Bin</span></div>
+        <div class="xp-desk-icon" data-open="root"><img src="../assets/icon-computer.svg"><span>My Computer</span></div>
+        <div class="xp-desk-icon" data-open="viz"><img src="../assets/icon-folder.svg"><span>My Documents</span></div>
+        <div class="xp-desk-icon" data-open="music"><img src="../assets/icon-folder-music.svg"><span>My Music</span></div>
+        <div class="xp-desk-icon" data-open="videos"><img src="../assets/icon-folder-pictures.svg"><span>My Videos</span></div>
+        <div class="xp-desk-icon" data-open="bin"><img src="../assets/icon-recycle.svg"><span>Recycle Bin</span></div>
+        <div class="xp-desk-icon" data-open="panel"><img src="../assets/icon-settings.svg"><span>VJ Control Panel</span></div>
       </div>
       <div id="folders"></div>
       <div id="wins"></div>
       <div id="errors"></div>
+      <div id="xlayer"></div>
       <div id="marqs"></div>
       <div id="taskbar" class="xp-taskbar">
         <div class="xp-start"><img src="../assets/logo-flag.svg">start</div>
@@ -81,7 +83,7 @@
       <div class="row"><span class="l">"Bar" fires every</span><select id="barevery"><option>1</option><option>2</option><option>4</option><option>8</option></select> bars</div>
       <div id="slots"></div>
       <div class="row"><button class="xp-button" id="rand">Randomize contents (R)</button></div>
-      <div style="color:#666">Right-click a window to cycle its content. Drop a video on a window to put it there. Double-click a title bar to solo it.</div>
+      <div style="color:#666">Right-click a window to cycle its content. Drop a video on a window to put it there. Double-click a title bar to maximize it.</div>
     </fieldset>
 
     <fieldset><legend>Videos</legend>
@@ -99,6 +101,8 @@
     </fieldset>
 
     <fieldset><legend>Scene</legend>
+      <div class="row"><label><input type="checkbox" id="manualc"> <b>Manual: use my mouse (M)</b></label></div>
+      <div style="color:#666">Hides the auto cursors and pauses layout changes. Drag title bars, resize from edges, double-click desktop icons, use the taskbar and Start.</div>
       <div class="row"><span class="l">Cursors</span><input type="range" id="ncur" min="0" max="24" step="1"><span class="v" id="ncurv"></span></div>
       <div class="row">
         <label><input type="checkbox" id="pixel"> Pixelated</label>
@@ -119,7 +123,7 @@
         <div><b>H</b> hide panel</div><div><b>F</b> fullscreen</div><div><b>P</b> pop out</div><div><b>T</b> tap tempo</div>
         <div><b>Y</b> beat 1 now</div><div><b>1–8</b> layouts</div><div><b>L</b> next layout</div><div><b>[ ]</b> windows −/+</div>
         <div><b>R</b> randomize</div><div><b>Q W E</b> fake kick/snare/hat</div><div><b>Space</b> flash</div><div><b>B</b> blackout</div>
-        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div>
+        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div>
       </div>
     </fieldset>
   </div>
