@@ -156,3 +156,6 @@ body.dragging #dropzone { display: grid; }
 #stage.aero #startmenu .xp-sm-right { background: rgba(200,230,250,.6); }
 #tasks .xp-task.util { font-style: italic; }
 #splash .trackpick { min-width: 0; width: 100%; }
+#ghosts { position: absolute; inset: 0; pointer-events: none; }
+.ghost { filter: drop-shadow(0 0 3px rgba(255,255,255,.9)); }
+.xp-button.recording { color: #c00; font-weight: bold; }

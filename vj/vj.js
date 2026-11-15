@@ -17,7 +17,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 // Cache every stage element now: after a pop-out they live in another document.
 const D = {};
-for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'splash', 'clock', 'traybpm', 'splashmsg', 'filewarn', 'xlayer', 'aerobg', 'aerofx', 'startmenu'])
+for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'splash', 'clock', 'traybpm', 'splashmsg', 'filewarn', 'xlayer', 'aerobg', 'aerofx', 'startmenu', 'ghosts'])
   D[id] = document.getElementById(id);
 // Controls can live in the side panel or inside the stage (utility windows), possibly in the pop-out document.
 const PBODY = document.querySelector('#panel .pbody');
@@ -48,7 +48,7 @@ const defaults = () => ({
   contents: ['spectrum', 'milk', 'scope', 'fire', 'radial', 'plasma', 'stars', 'waterfall', 'mystify'],
   mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
   matrix: { kick: ['pulse', 'folder', 'shake'], snare: ['focus', 'click', 'glitch'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
-  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, ctlMode: 'panel', track: 1, autoNext: false,
+  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, ctlMode: 'panel', loopBars: 0, track: 1, autoNext: false,
 });
 function merge(d, s) {
   const o = { ...d, ...s, mods: { ...d.mods }, matrix: { ...d.matrix, ...(s.matrix || {}) }, sens: { ...d.sens, ...(s.sens || {}) } };
@@ -207,7 +207,7 @@ function attachDrag(el, getRect, setRect, onFocus) {
     const p0 = toStage(e), r0 = { ...getRect() };
     const mode = edgeMode(el, e) || (e.target.closest('.xp-titlebar') ? 'move' : null);
     if (!mode) return;
-    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch {} // looper replays use synthetic pointer ids
     const mv = ev => {
       const q = toStage(ev), dx = q.x - p0.x, dy = q.y - p0.y, n = { ...r0 };
       if (mode === 'move') { n.x += dx; n.y = clamp(r0.y + dy, -10, DH - 30); }
@@ -633,6 +633,7 @@ function frame() {
   });
 
   AERO.frame(dt, A, { wall: S.wall, bubbles: S.bubbles });
+  loopFrame(dt);
 
   for (let i = curs.length - 1; i >= 0; i--) {
     const c = curs[i];
@@ -660,7 +661,7 @@ function frame() {
   D.crt.style.opacity = S.crt ? (0.35 + M.crt * 0.65).toFixed(2) : 0;
   D.stage.style.setProperty('--th', Math.round(M.titleHue * 300) + 'deg');
   if (T - clockT > 1) { clockT = T; D.clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
-  D.traybpm.textContent = `♪ ${Math.round(A.bpm)}`;
+  D.traybpm.textContent = (LOOP.rec ? '● REC  ' : '') + `♪ ${Math.round(A.bpm)}`;
 
   if (document.body.classList.contains('ui') || S.ctlMode === 'desktop') drawPanel();
   (outWin && !outWin.closed ? outWin : window).requestAnimationFrame(frame);
@@ -809,6 +810,15 @@ function buildPanel() {
   $('burstbtn').addEventListener('click', () => ACT.bubbles(1));
   $('aeropreset').addEventListener('click', goAero);
   $('todesk').addEventListener('click', () => setCtlMode('desktop'));
+  $('looprec').addEventListener('click', toggleRec);
+  $('loopundo').addEventListener('click', undoLoop);
+  $('loopclear').addEventListener('click', clearLoops);
+  $('looplen').addEventListener('change', e => { S.loopBars = +e.target.value; save(); });
+  $('looplayers').addEventListener('click', e => {
+    const m = e.target.dataset.lm, x = e.target.dataset.lx;
+    if (m != null) { const L = LOOP.layers[+m]; L.muted = !L.muted; if (L.muted && L.press) loopDispatch(L, { type: 'up', x: L.x, y: L.y, button: 0 }); syncLoopUI(); }
+    if (x != null) removeLoop(LOOP.layers[+x]);
+  });
   $('popout').addEventListener('click', popOut);
   $('fs').addEventListener('click', fullscreen);
   $('pclose').addEventListener('click', () => toggleUI(false));
@@ -845,6 +855,7 @@ function syncUI() {
   $('layout').value = S.layout; $('barevery').value = S.barEvery;
   QA('#mx input').forEach(c => (c.checked = (S.matrix[c.dataset.t] || []).includes(c.dataset.a)));
   for (const k in MODS) { Q1(`[data-ms="${k}"]`).value = S.mods[k].src; Q1(`[data-ma="${k}"]`).value = S.mods[k].amt; }
+  $('looplen').value = S.loopBars;
   $('ncur').value = S.cursors; $('ncurv').textContent = S.cursors;
   $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar; $('manualc').checked = S.manual; $('theme').value = S.theme; $('wall').value = S.wall; $('bubbles').value = S.bubbles;
   QA('[data-p]').forEach(b => b.classList.toggle('has', !!store.get('xpvj.p' + b.dataset.p)));
@@ -873,6 +884,7 @@ function randomize() {
 }
 
 // ---------- keyboard + drag/drop ----------
+const REC_KEYS = new Set(['q', 'w', 'e', ' ', 'd', 'u', 'x', 'n', 'g', 'i', 'c', 'b']);
 function onKey(e) {
   const t = e.target;
   if (e.metaKey || e.ctrlKey || e.altKey || (t && (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['range', 'checkbox'].includes(t.type))))) return;
@@ -885,6 +897,8 @@ function onKey(e) {
     k: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
     a: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); }, ',': () => stepTrack(-1), '.': () => stepTrack(1), '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
   };
+  map.z = () => (e.shiftKey ? undoLoop() : toggleRec());
+  if (map[k] && LOOP.rec && e.isTrusted && REC_KEYS.has(k)) LOOP.rec.ev.push({ b: A.beatPos - LOOP.rec.origin, type: 'key', key: k });
   if (map[k]) { e.preventDefault(); map[k](); }
   else if (k >= '1' && k <= '8') { S.layout = LAYOUTS[+k - 1]; solo = null; relayout(); syncUI(); save(); }
 }
@@ -905,6 +919,7 @@ const UTILS = {
   media: { title: 'Media Library', icon: 'icon-folder-pictures', desc: 'Videos, webcam, screen', fs: ['fs-media'], w: 360, h: 260 },
   trig: { title: 'Trigger Matrix', icon: 'icon-search', desc: 'Hits → actions', fs: ['fs-trig'], w: 360, h: 560 },
   mods: { title: 'Modulation', icon: 'icon-network', desc: 'Bands → parameters', fs: ['fs-mods'], w: 360, h: 430 },
+  loop: { title: 'Cursor Looper', icon: 'icon-restart', desc: 'Record & loop your mouse', fs: ['fs-loop'], w: 360, h: 320 },
   presets: { title: 'Presets', icon: 'icon-cd', desc: 'Save and recall', fs: ['fs-presets'], w: 330, h: 150 },
   help: { title: 'Keyboard Help', icon: 'icon-question', desc: 'Shortcuts', fs: ['fs-keys'], w: 360, h: 290 },
 };
@@ -964,6 +979,104 @@ D.startmenu.addEventListener('click', e => {
   else ({ aero: goAero, dolphin: () => ACT.dolphin(1), panel: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
     manual: () => setManual(!S.manual), black: () => D.stage.classList.toggle('blackout') })[a]?.();
 });
+
+// ---------- cursor looper: record your mouse against the beat, replay it with ghost cursors ----------
+// Events are stored in beats relative to the bar the recording started in, so loops stay locked to the
+// beat clock (and follow tempo changes). Replays dispatch synthetic pointer/mouse events at the recorded
+// stage positions, so ghosts really drag, resize, click and double-click whatever is under them.
+const LOOP = { rec: null, layers: [], n: 0 };
+const loopPt = e => { const p = toStage(e); return { b: A.beatPos - LOOP.rec.origin, x: p.x, y: p.y }; };
+function toggleRec() { LOOP.rec ? stopRec() : startRec(); }
+function startRec() {
+  const origin = Math.round(A.beatPos / 4) * 4; // nearest downbeat: a slightly late press still means "this bar"
+  LOOP.rec = { origin, ev: [], samples: [], down: false, last: null };
+  syncLoopUI();
+}
+function stopRec() {
+  const r = LOOP.rec; LOOP.rec = null;
+  const end = A.beatPos - r.origin, len = S.loopBars ? S.loopBars * 4 : Math.max(4, Math.ceil(end / 4) * 4);
+  if (r.down && r.last) r.ev.push({ ...r.last, b: end, type: 'up', button: 0 });
+  if (!r.samples.length && !r.ev.length) { status('Looper: nothing was recorded.'); syncLoopUI(); return; }
+  const wrap = o => ({ ...o, b: ((o.b % len) + len) % len });
+  const ev = r.ev.map(wrap).sort((a, b) => a.b - b.b), samples = r.samples.map(wrap).sort((a, b) => a.b - b.b);
+  if (!samples.length) ev.forEach(e => e.x != null && samples.push({ b: e.b, x: e.x, y: e.y }));
+  const el = mk('img', 'cur ghost'); el.src = AS('cursor-arrow'); D.ghosts.append(el);
+  const L = { id: ++LOOP.n, origin: r.origin, len, ev, samples, el, muted: false, prev: ((A.beatPos - r.origin) % len + len) % len, press: null, downPt: null, click: 0, x: samples[0]?.x ?? 0, y: samples[0]?.y ?? 0 };
+  const p = SPR.arrow; Object.assign(el.style, { width: p.w * CS + 'px', height: p.h * CS + 'px', transformOrigin: `${p.hx * CS}px ${p.hy * CS}px` });
+  LOOP.layers.push(L);
+  status(`Looper: layer ${L.id}, ${len / 4} bar${len > 4 ? 's' : ''}, ${ev.length} actions.`);
+  syncLoopUI();
+}
+function removeLoop(L) { if (L.press) loopDispatch(L, { type: 'up', x: L.x, y: L.y, button: 0 }); L.el.remove(); LOOP.layers.splice(LOOP.layers.indexOf(L), 1); syncLoopUI(); }
+function undoLoop() { if (LOOP.rec) { LOOP.rec = null; syncLoopUI(); return; } const L = LOOP.layers.at(-1); if (L) removeLoop(L); }
+function clearLoops() { LOOP.rec = null; [...LOOP.layers].forEach(removeLoop); }
+// Recording taps (trusted events only, so replays are never re-recorded).
+for (const [type, kind] of [['pointermove', 'move'], ['pointerdown', 'down'], ['pointerup', 'up'], ['dblclick', 'dbl'], ['contextmenu', 'ctx']]) {
+  D.stage.addEventListener(type, e => {
+    const r = LOOP.rec; if (!r || !e.isTrusted) return;
+    const pt = loopPt(e); r.last = pt;
+    const ls = r.samples.at(-1); if (!ls || pt.b - ls.b > 0.004) r.samples.push(pt);
+    if (kind === 'move') return;
+    if (kind === 'down') r.down = true; if (kind === 'up') r.down = false;
+    r.ev.push({ ...pt, type: kind, button: e.button });
+  }, true);
+}
+function loopDispatch(L, ev) {
+  const doc = D.stage.ownerDocument, win = doc.defaultView, sr = D.stage.getBoundingClientRect();
+  const cx = sr.left + ev.x * stageScale, cy = sr.top + ev.y * stageScale;
+  if (ev.type === 'key') { onKey({ key: ev.key, target: null, shiftKey: false, isTrusted: false, preventDefault() {} }); return; }
+  const under = doc.elementFromPoint(cx, cy), inStage = under && D.stage.contains(under);
+  const tgt = (ev.type === 'up' || ev.type === 'move') ? L.press : inStage ? under : null;
+  const base = { bubbles: true, cancelable: true, composed: true, clientX: cx, clientY: cy, button: ev.button || 0, view: win };
+  const ptr = (type, buttons) => tgt.dispatchEvent(new win.PointerEvent(type, { ...base, buttons, pointerId: 70 + L.id, pointerType: 'mouse', isPrimary: false }));
+  if (ev.type === 'move') { if (tgt) ptr('pointermove', 1); return; }
+  if (ev.type === 'down') { L.click = 1; if (!tgt) return; L.press = tgt; L.downPt = { x: ev.x, y: ev.y }; ptr('pointerdown', 1); tgt.dispatchEvent(new win.MouseEvent('mousedown', base)); return; }
+  if (ev.type === 'up') {
+    if (!tgt) return;
+    ptr('pointerup', 0); tgt.dispatchEvent(new win.MouseEvent('mouseup', base));
+    if ((ev.button || 0) === 0 && L.downPt && Math.hypot(ev.x - L.downPt.x, ev.y - L.downPt.y) < 6) tgt.dispatchEvent(new win.MouseEvent('click', base));
+    L.press = null; L.downPt = null; return;
+  }
+  if (!tgt) return;
+  if (ev.type === 'dbl') tgt.dispatchEvent(new win.MouseEvent('dblclick', base));
+  if (ev.type === 'ctx') tgt.dispatchEvent(new win.MouseEvent('contextmenu', base));
+}
+function loopFrame(dt) {
+  const r = LOOP.rec;
+  if (r && S.loopBars && A.beatPos - r.origin >= S.loopBars * 4) stopRec();
+  for (const L of LOOP.layers) {
+    const p = ((A.beatPos - L.origin) % L.len + L.len) % L.len;
+    const due = p >= L.prev ? L.ev.filter(e => e.b > L.prev && e.b <= p) : [...L.ev.filter(e => e.b > L.prev), ...L.ev.filter(e => e.b <= p)];
+    L.prev = p;
+    // ghost position: interpolate recorded samples (wrapping around the loop end)
+    const sm = L.samples;
+    if (sm.length) {
+      let lo = 0, hi = sm.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (sm[mid].b <= p) lo = mid; else hi = mid - 1; }
+      let a = sm[lo], b = sm[lo + 1];
+      if (sm[lo].b > p) { a = { ...sm[sm.length - 1], b: sm[sm.length - 1].b - L.len }; b = sm[0]; }
+      else if (!b) b = { ...sm[0], b: sm[0].b + L.len };
+      const u = b.b > a.b ? clamp((p - a.b) / (b.b - a.b)) : 0;
+      L.x = lerp(a.x, b.x, u); L.y = lerp(a.y, b.y, u);
+    }
+    if (!L.muted) {
+      if (L.press) loopDispatch(L, { type: 'move', x: L.x, y: L.y });
+      for (const e of due) loopDispatch(L, e);
+    }
+    L.click *= Math.exp(-dt * 14);
+    const sp = SPR.arrow;
+    L.el.style.display = L.muted ? 'none' : '';
+    L.el.style.transform = `translate(${(L.x - sp.hx * CS).toFixed(1)}px,${(L.y - sp.hy * CS).toFixed(1)}px) scale(${(1 - L.click * 0.25).toFixed(3)})`;
+  }
+  const st = $('looprecstate');
+  if (st) st.textContent = r ? `● Recording… bar ${Math.floor((A.beatPos - r.origin) / 4) + 1}${S.loopBars ? ' / ' + S.loopBars : ''}, beat ${A.beatInBar() + 1}` : LOOP.layers.length ? `${LOOP.layers.length} layer(s) looping` : 'Idle';
+}
+function syncLoopUI() {
+  const b = $('looprec'); if (!b) return;
+  b.textContent = LOOP.rec ? '■ Stop (Z)' : '● Record (Z)'; b.classList.toggle('recording', !!LOOP.rec);
+  $('looplayers').innerHTML = LOOP.layers.map((L, i) => `<div class="vid"><img src="${AS('cursor-arrow')}" width="12"><span>Loop ${L.id}: ${L.len / 4} bar${L.len > 4 ? 's' : ''}, ${L.ev.length} actions</span>
+    <button class="xp-button" data-lm="${i}">${L.muted ? 'Unmute' : 'Mute'}</button><button class="xp-button" data-lx="${i}">✕</button></div>`).join('');
+}
 
 // ---------- boot ----------
 if (location.protocol === 'file:') D.filewarn.hidden = false;

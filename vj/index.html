@@ -33,6 +33,7 @@
       </div>
     </div>
     <div id="cursors"></div>
+    <div id="ghosts"></div>
     <div id="crt"></div>
     <div id="flash"></div>
     <div id="black"></div>
@@ -126,6 +127,14 @@
       <div class="row"><button class="xp-button" id="popout">Pop out output (P)</button><button class="xp-button" id="fs">Fullscreen (F)</button></div>
     </fieldset>
 
+    <fieldset id="fs-loop"><legend>Cursor looper</legend>
+      <div class="row"><button class="xp-button" id="looprec">● Record (Z)</button><button class="xp-button" id="loopundo" title="Shift+Z">Undo layer</button><button class="xp-button" id="loopclear">Clear all</button></div>
+      <div class="row"><span class="l">Loop length</span><select id="looplen" class="grow"><option value="0">Auto (round up to bars)</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select></div>
+      <div id="looprecstate" style="color:#a00"></div>
+      <div id="looplayers"></div>
+      <div style="color:#666">Press Z, perform with your mouse (moves, clicks, drags, resizes, double-clicks, right-clicks) and trigger keys (Q W E D U X N G I C B Space), then Z again. A ghost cursor replays it in sync with the beat. Each recording stacks as a new layer.</div>
+    </fieldset>
+
     <fieldset id="fs-presets"><legend>Presets</legend>
       <div class="row presets" id="presets"></div>
       <div style="color:#666">Click to load, Shift+click to save.</div>
@@ -136,7 +145,7 @@
         <div><b>F</b> fullscreen</div><div><b>P</b> pop out</div><div><b>T</b> tap tempo</div>
         <div><b>Y</b> beat 1 now</div><div><b>1–8</b> layouts</div><div><b>L</b> next layout</div><div><b>[ ]</b> windows −/+</div>
         <div><b>R</b> randomize</div><div><b>Q W E</b> fake kick/snare/hat</div><div><b>Space</b> flash</div><div><b>B</b> blackout</div>
-        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>, .</b> prev/next track</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>H</b> hide panel / utilities</div>
+        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>, .</b> prev/next track</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>H</b> hide panel / utilities</div><div><b>Z</b> record cursor loop</div><div><b>⇧Z</b> undo loop</div>
       </div>
     </fieldset>
   </div>
