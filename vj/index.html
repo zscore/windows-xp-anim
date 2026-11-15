@@ -42,8 +42,8 @@
         <div class="xp-body">
           <div>Pick what the visuals should listen to. You can change it any time in the control panel (<b>H</b>).</div>
           <div class="srcs">
-            <button class="xp-button" data-src="demo">Take some time</button>
-            <button class="xp-button" data-src="demo2">Last beach party</button>
+            <select class="trackpick" title="glaciære tracks"></select>
+            <button class="xp-button" data-src="track">▶ Play track</button>
             <button class="xp-button" data-src="mic">Mic / line-in</button>
             <button class="xp-button" data-src="tab">Browser tab audio</button>
             <button class="xp-button" data-src="file">Audio file…</button>
@@ -63,13 +63,14 @@
     <div class="row"><button class="xp-button" id="todesk" style="flex:1;height:28px"><b>⇱ Put controls on the desktop (K)</b></button></div>
     <fieldset id="fs-audio"><legend>Audio input</legend>
       <div class="row">
-        <button class="xp-button" data-src="demo" title="Take some time — glaciære">Demo 1</button>
-        <button class="xp-button" data-src="demo2" title="Last beach party of the summer — glaciære">Demo 2</button>
         <button class="xp-button" data-src="mic">Mic/Line</button>
         <button class="xp-button" data-src="tab">Tab audio</button>
         <button class="xp-button" data-src="file">File…</button>
         <button class="xp-button" id="pp" title="Play / pause the file">⏯</button>
       </div>
+      <div class="row"><span class="l">Track</span><select id="track" class="trackpick grow" title="glaciære tracks"></select></div>
+      <div class="row"><button class="xp-button" id="tprev" title="Previous track ( , )">⏮</button><button class="xp-button" data-src="track" title="Play the selected track">▶ Play</button><button class="xp-button" id="tnext" title="Next track ( . )">⏭</button><button class="xp-button" id="tshuf" title="Random track">🔀</button>
+        <label title="When a track ends, play the next one instead of looping"><input type="checkbox" id="autonext"> Auto-advance</label></div>
       <div class="row"><span class="l">Input device</span><select id="dev" class="grow"><option value="">Default input</option></select></div>
       <div id="status">No input</div>
       <canvas id="meters" width="720" height="192"></canvas>
@@ -135,7 +136,7 @@
         <div><b>F</b> fullscreen</div><div><b>P</b> pop out</div><div><b>T</b> tap tempo</div>
         <div><b>Y</b> beat 1 now</div><div><b>1–8</b> layouts</div><div><b>L</b> next layout</div><div><b>[ ]</b> windows −/+</div>
         <div><b>R</b> randomize</div><div><b>Q W E</b> fake kick/snare/hat</div><div><b>Space</b> flash</div><div><b>B</b> blackout</div>
-        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>H</b> hide panel / utilities</div>
+        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>, .</b> prev/next track</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>H</b> hide panel / utilities</div>
       </div>
     </fieldset>
   </div>
@@ -146,6 +147,7 @@
 <input type="file" id="afile" accept="audio/*" hidden>
 <input type="file" id="vfile" accept="video/*" multiple hidden>
 
+<script src="tracks.js"></script>
 <script src="audio.js"></script>
 <script src="viz.js"></script>
 <script src="aero.js"></script>

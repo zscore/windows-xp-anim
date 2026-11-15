@@ -4,6 +4,7 @@
 (() => {
 'use strict';
 const A = window.AudioEngine, VIZ = window.VIZ, VIZ_KEYS = Object.keys(VIZ);
+const TRACKS = window.TRACKS || [], ALBUMS = [...new Set(TRACKS.map(t => t.album))];
 const SW = 1280, SH = 720, TB = 30, DH = SH - TB;
 const AS = n => `../assets/${n}.svg`;
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -47,7 +48,7 @@ const defaults = () => ({
   contents: ['spectrum', 'milk', 'scope', 'fire', 'radial', 'plasma', 'stars', 'waterfall', 'mystify'],
   mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
   matrix: { kick: ['pulse', 'folder', 'shake'], snare: ['focus', 'click', 'glitch'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
-  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, ctlMode: 'panel',
+  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, ctlMode: 'panel', track: 1, autoNext: false,
 });
 function merge(d, s) {
   const o = { ...d, ...s, mods: { ...d.mods }, matrix: { ...d.matrix, ...(s.matrix || {}) }, sens: { ...d.sens, ...(s.sens || {}) } };
@@ -60,6 +61,7 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 let S = merge(defaults(), store.get('xpvj') || {});
+if (!(S.track >= 0 && S.track < TRACKS.length)) S.track = 0;
 let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('xpvj', S), 300); };
 
 // ---------- media ----------
@@ -244,13 +246,14 @@ const FOLDERS = {
     screenCap ? { icon: 'icon-network', label: 'Screen share', run: () => openContent('screen') } : { icon: 'icon-network', label: 'Share screen/tab…', run: () => toggleScreen() },
     { icon: 'icon-folder-open', label: 'Add videos…', run: () => $('vfile').click() }] },
   music: { title: 'My Music', icon: 'icon-folder-music', items: () => [
-    { icon: 'icon-cd', label: 'Take some time', run: () => startSource('demo') },
-    { icon: 'icon-cd', label: 'Last beach party of the summer', run: () => startSource('demo2') },
+    ...ALBUMS.map(a => ({ icon: 'icon-folder-music', label: a, go: 'album:' + a })),
     { icon: 'icon-document', label: 'Open audio file…', run: () => startSource('file') },
     { icon: 'icon-network', label: 'Microphone / line-in', run: () => startSource('mic') },
     { icon: 'icon-internet', label: 'Browser tab audio', run: () => startSource('tab') }] },
   bin: { title: 'Recycle Bin', icon: 'icon-recycle', items: () => recycled.map((k, j) => ({ icon: contentInfo(k).icon, label: contentInfo(k).name, run: () => { recycled.splice(j, 1); if (VIZ[k] || mediaOf(k)) openContent(k); refreshExplorer(); } })) },
 };
+for (const a of ALBUMS) FOLDERS['album:' + a] = { title: a + ' — glaciære', icon: 'icon-folder-open',
+  items: () => TRACKS.map((t, i) => [t, i]).filter(([t]) => t.album === a).map(([t, i]) => ({ icon: 'icon-cd', label: `${String(t.n).padStart(2, '0')} ${t.title}`, run: () => playTrack(i) })) };
 let exItems = [];
 function renderExplorer() {
   const F = FOLDERS[EX.path]; exItems = F.items();
@@ -697,17 +700,31 @@ async function startSource(src, file) {
   try {
     if (src === 'file' && !file) { $('afile').click(); return; }
     status('Starting…');
-    if (src === 'demo') await A.useFile('../assets/audio/take-some-time.mp3', '"Take some time (to show some love)" — glaciære (CC BY 4.0)');
-    else if (src === 'demo2') await A.useFile('../assets/audio/last-beach-party.mp3', '"Last beach party of the summer" — glaciære (CC BY 4.0)');
+    if (src === 'track') {
+      const t = TRACKS[S.track]; if (!t) throw new Error('No tracks found. Run npm run vj:tracks');
+      try { await A.useFile(t.src, `"${t.title}" — glaciære, ${t.album} (CC BY 4.0)`); }
+      catch (e) { throw new Error(`Couldn't play "${t.title}". Is it downloaded to assets/audio/glaciaere/? (${e.message || e})`); }
+      A.el.loop = !S.autoNext;
+    }
     else if (src === 'mic') await A.useMic($('dev').value || undefined);
     else if (src === 'tab') await A.useTab();
-    else if (src === 'file') await A.useFile(file, file.name);
+    else if (src === 'file') { await A.useFile(file, file.name); A.el.loop = true; }
     A.setGain(S.gain);
     status('Listening: ' + A.srcName);
     D.splash.classList.add('hide');
     refreshDevices();
   } catch (e) { status('⚠ ' + (e.message || e)); }
 }
+function playTrack(i) {
+  S.track = (i + TRACKS.length) % TRACKS.length; syncTracks(); save(); return startSource('track');
+}
+function stepTrack(d) {
+  // While another source is live, prev/next only moves the selection; it starts playback from a track or nothing.
+  if (A.srcKind === 'file' && A.srcName.includes('glaciære') || A.srcKind === 'none') playTrack(S.track + d);
+  else { S.track = (S.track + d + TRACKS.length) % TRACKS.length; syncTracks(); save(); }
+}
+function syncTracks() { QA('.trackpick').forEach(sel => (sel.value = S.track)); }
+A.onEnded = () => { if (S.autoNext && A.srcKind === 'file' && A.srcName.includes('glaciære')) playTrack(S.track + 1); };
 async function refreshDevices() {
   const sel = $('dev'), cur = sel.value, ds = await A.devices();
   sel.innerHTML = '<option value="">Default input</option>' + ds.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Input ' + (i + 1))}</option>`).join('');
@@ -752,6 +769,13 @@ function buildPanel() {
   $('vfile').addEventListener('change', e => { handleFiles(e.target.files); e.target.value = ''; });
   $('addvid').addEventListener('click', () => $('vfile').click());
   $('cam').addEventListener('click', toggleWebcam);
+  const trackOpts = ALBUMS.map(a => `<optgroup label="${esc(a)}">` + TRACKS.map((t, i) => t.album === a ? `<option value="${i}">${String(t.n).padStart(2, '0')} ${esc(t.title)}</option>` : '').join('') + '</optgroup>').join('');
+  QA('.trackpick').forEach(sel => { sel.innerHTML = trackOpts; sel.addEventListener('change', () => playTrack(+sel.value)); });
+  syncTracks();
+  $('tprev').addEventListener('click', () => stepTrack(-1));
+  $('tnext').addEventListener('click', () => stepTrack(1));
+  $('tshuf').addEventListener('click', () => playTrack(Math.floor(Math.random() * TRACKS.length)));
+  $('autonext').addEventListener('change', e => { S.autoNext = e.target.checked; if (A.el && A.srcName.includes('glaciære')) A.el.loop = !S.autoNext; save(); });
   $('pp').addEventListener('click', () => A.togglePlay());
   $('dev').addEventListener('change', () => { if (A.srcKind === 'mic') startSource('mic'); });
   $('gain').addEventListener('input', e => { S.gain = +e.target.value; A.setGain(S.gain); syncUI(); save(); });
@@ -816,7 +840,7 @@ function syncMediaUI() {
 function syncUI() {
   $('gain').value = S.gain; $('gainv').textContent = S.gain.toFixed(2);
   QA('[data-sens]').forEach(r => (r.value = S.sens[r.dataset.sens]));
-  $('autobpm').checked = A.autoBpm;
+  $('autobpm').checked = A.autoBpm; $('autonext').checked = S.autoNext; syncTracks();
   $('nwin').value = S.nWin; $('nwinv').textContent = S.nWin;
   $('layout').value = S.layout; $('barevery').value = S.barEvery;
   QA('#mx input').forEach(c => (c.checked = (S.matrix[c.dataset.t] || []).includes(c.dataset.a)));
@@ -859,7 +883,7 @@ function onKey(e) {
     n: () => ACT.folder(1), c: () => ACT.clone(1), q: () => A.trigger('kick', 1), w: () => A.trigger('snare', 1), e: () => A.trigger('hat', 1),
     r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), d: () => ACT.dolphin(1), u: () => ACT.bubbles(1),
     k: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
-    a: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); }, '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
+    a: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); }, ',': () => stepTrack(-1), '.': () => stepTrack(1), '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
   };
   if (map[k]) { e.preventDefault(); map[k](); }
   else if (k >= '1' && k <= '8') { S.layout = LAYOUTS[+k - 1]; solo = null; relayout(); syncUI(); save(); }

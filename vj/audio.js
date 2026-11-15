@@ -53,6 +53,7 @@ window.AudioEngine = (() => {
     ensure(); detach();
     if (!E.el) {
       E.el = new Audio(); E.el.loop = true; E.el.crossOrigin = 'anonymous';
+      E.el.addEventListener('ended', () => E.onEnded && E.onEnded());
       E.elNode = E.ctx.createMediaElementSource(E.el);
     }
     E.el.src = typeof src === 'string' ? src : URL.createObjectURL(src);
