@@ -63,14 +63,24 @@ const FXPRE = {
 };
 const TRIGS = [['kick', 'Kick'], ['snare', 'Snr'], ['hat', 'Hat'], ['beat', 'Beat'], ['bar', 'Bar']];
 const LAYOUTS = ['grid', 'hero', 'cascade', 'nested', 'ring', 'strip', 'scatter', 'diagonal'];
+// A new project is blank: a bare desktop with one cursor, no windows, no trigger actions, no modulation.
+// The show the app used to open with lives on as the "Classic XP" starter (Presets → Start from).
 const defaults = () => ({
-  nWin: 4, layout: 'grid', barEvery: 2, cursors: 6, pixel: true, crt: true, icons: true, taskbar: true,
+  nWin: 0, layout: 'grid', barEvery: 2, cursors: 1, pixel: true, crt: false, icons: true, taskbar: true,
   contents: ['spectrum', 'milk', 'scope', 'fire', 'radial', 'plasma', 'stars', 'waterfall', 'mystify'],
-  mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
-  matrix: { kick: ['pulse', 'folder'], snare: ['focus', 'click'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
+  mods: Object.fromEntries(Object.entries(MODS).map(([k, [, , amt]]) => [k, { src: 'none', amt }])),
+  matrix: { kick: [], snare: [], hat: [], beat: [], bar: [] },
   sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, camFx: 'none', ctlMode: 'desktop', loopBars: 0, track: 1, autoNext: false, midi: { src: {}, assign: {} },
   fx: { on: false, monitor: false, vol: 1, ...FX_CLEAR },
 });
+const STARTERS = {
+  blank: { name: 'Blank project', make: () => ({}) },
+  classic: { name: 'Classic XP', make: () => ({
+    nWin: 4, cursors: 6, crt: true,
+    mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
+    matrix: { kick: ['pulse', 'folder'], snare: ['focus', 'click'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
+  }) },
+};
 function merge(d, s) {
   const o = { ...d, ...s, mods: { ...d.mods }, matrix: { ...d.matrix, ...(s.matrix || {}) }, sens: { ...d.sens, ...(s.sens || {}) } };
   for (const k in d.mods) if (s.mods?.[k]) o.mods[k] = { ...d.mods[k], ...s.mods[k] };
@@ -91,7 +101,13 @@ if (saved.matrix && !(saved.v >= 2)) {
   for (const t in saved.matrix) saved.matrix[t] = saved.matrix[t].filter(a => a !== 'shake' && a !== 'glitch');
   for (const k of ['camShake', 'camZoom', 'vizGlitch', 'cursorJitter']) if (saved.mods?.[k]) saved.mods[k].src = 'none';
 }
-let S = merge(defaults(), saved); S.v = 2;
+// v3 starts blank. Whatever was on screen before is kept as "Previous session" (Presets → Start from);
+// MIDI mappings, audio calibration and the chosen track carry straight over.
+if (saved.matrix && !(saved.v >= 3)) {
+  store.set('xpvj.prev', saved);
+  for (const k of Object.keys(saved)) if (!['midi', 'ctlMode', 'track', 'autoNext', 'gain', 'sens', 'autoBpm', 'fx'].includes(k)) delete saved[k];
+}
+let S = merge(defaults(), saved); S.v = 3;
 if (!(S.track >= 0 && S.track < TRACKS.length)) S.track = 0;
 let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('xpvj', ctlWin ? { ...S, ctlMode: ctlPrev } : S), 300); };
 
@@ -116,7 +132,7 @@ async function toggleWebcam() {
     const s = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
     const v = mk('video'); v.muted = true; v.playsInline = true; v.srcObject = s; pool.append(v); await v.play();
     webcam = { key: 'webcam', name: 'Webcam', el: v, cue: 0, live: true };
-    const w = wins.find(w => !mediaOf(w.content)) || wins[0]; if (w) setContent(w, 'webcam');
+    const w = wins.find(w => !mediaOf(w.content)) || wins[0]; if (w) setContent(w, 'webcam'); else openContent('webcam');
     syncMediaUI();
   } catch (e) { status('Webcam: ' + e.message); }
 }
@@ -129,7 +145,7 @@ async function toggleScreen() {
     const v = mk('video'); v.muted = true; v.playsInline = true; v.srcObject = s; pool.append(v); await v.play();
     screenCap = { key: 'screen', name: 'Screen share', el: v, cue: 0, live: true };
     s.getVideoTracks()[0].addEventListener('ended', () => { if (screenCap) toggleScreen(); });
-    const w = wins[active] || wins[0]; if (w) setContent(w, 'screen');
+    const w = wins[active] || wins[0]; if (w) setContent(w, 'screen'); else openContent('screen');
     syncMediaUI();
   } catch (e) { status('Screen share: ' + e.message); }
 }
@@ -151,7 +167,7 @@ function handleFiles(files, target) {
     if (f.type.startsWith('video/')) {
       const m = addVideo(f);
       const w = target && first ? target : wins[(media.length - 1) % wins.length];
-      if (w) setContent(w, m.key);
+      if (w) setContent(w, m.key); else openContent(m.key);
       first = false;
     } else if (f.type.startsWith('audio/')) startSource('file', f);
   }
@@ -365,13 +381,13 @@ function stepContent(w, dir = 1) {
   const ks = contentKeys(); setContent(w, ks[(ks.indexOf(w.content) + dir + ks.length) % ks.length]);
 }
 function setNWin(n) {
-  n = clamp(Math.round(n), 1, 9); S.nWin = n;
+  n = clamp(Math.round(n), 0, 9); S.nWin = n;
   while (wins.length < n) {
     const w = mkWin(wins.length); wins.push(w); w.born = T;
     const k = S.contents[w.i]; setContent(w, VIZ[k] || mediaOf(k) ? k : VIZ_KEYS[w.i % VIZ_KEYS.length]);
   }
   while (wins.length > n) { const w = wins.pop(); w.el.remove(); if (solo === w) solo = null; }
-  active %= n; relayout(); updateTasks(); syncSlots(); syncUI(); save();
+  active = n ? active % n : 0; relayout(); updateTasks(); syncSlots(); syncUI(); save();
 }
 
 // Layout rects for n windows inside the desktop area.
@@ -861,6 +877,7 @@ function buildPanel() {
     Object.entries(ACTS).map(([a, label]) => `<tr><td>${label}</td>${TRIGS.map(([k]) => `<td><input type="checkbox" data-t="${k}" data-a="${a}"></td>`).join('')}</tr>`).join('');
   $('mods').innerHTML = Object.entries(MODS).map(([k, [label]]) => `<tr><td>${label}</td><td><select data-ms="${k}">${MOD_SRC.map(s => `<option>${s}</option>`).join('')}</select></td><td><input type="range" data-ma="${k}" min="0" max="1.5" step="0.05"></td></tr>`).join('');
   $('camfx').innerHTML = Object.entries(AERO.CAM_FX).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+  $('starters').innerHTML = Object.entries(STARTERS).map(([k, s]) => `<button class="xp-button" data-start="${k}">${s.name}</button>`).join('') + (store.get('xpvj.prev') ? '<button class="xp-button" data-start="prev">Previous session</button>' : '');
   $('presets').innerHTML = [1, 2, 3, 4, 5, 6].map(i => `<button class="xp-button" data-p="${i}">${i}</button>`).join('');
 
   document.querySelectorAll('[data-src]').forEach(b => b.addEventListener('click', () => startSource(b.dataset.src)));
@@ -937,8 +954,14 @@ function buildPanel() {
   $('presets').addEventListener('click', e => {
     const i = e.target.dataset.p; if (!i) return;
     if (e.shiftKey) { store.set('xpvj.p' + i, S); status(`Saved preset ${i}`); }
-    else { const p = store.get('xpvj.p' + i); if (!p) { status(`Preset ${i} is empty. Shift+click to save.`); return; } const { midi, ctlMode } = S; S = merge(defaults(), p); Object.assign(S, { midi, ctlMode, v: 2 }); applyAll(); status(`Loaded preset ${i}`); }
+    else { const p = store.get('xpvj.p' + i); if (!p) { status(`Preset ${i} is empty. Shift+click to save.`); return; } loadProject(p, `Loaded preset ${i}`); }
     syncUI();
+  });
+  $('starters').addEventListener('click', e => {
+    const k = e.target.dataset.start; if (!k) return;
+    if (k === 'prev') { const p = store.get('xpvj.prev'); if (p) loadProject(p, 'Loaded your previous session'); return; }
+    if (k === 'blank') { clearLoops(); AERO.clearBubbles(); }
+    loadProject(STARTERS[k].make(), k === 'blank' ? 'New blank project' : `Loaded ${STARTERS[k].name}`);
   });
 }
 function syncSlots() {
@@ -996,6 +1019,11 @@ function setCamFx(k) {
   status(`Webcam effect: ${AERO.CAM_FX[S.camFx]}` + (webcam ? '' : ' (start the webcam to see it)'));
 }
 function nextCamFx() { const ks = Object.keys(AERO.CAM_FX); setCamFx(ks[(ks.indexOf(S.camFx) + 1) % ks.length]); }
+// Replace the project (windows, triggers, modulation, look). MIDI mappings and where the controls live stay put.
+function loadProject(p, msg) {
+  const { midi, ctlMode } = S; S = merge(defaults(), p); Object.assign(S, { midi, ctlMode, v: 3 });
+  applyAll(); save(); status(msg);
+}
 function goAero() {
   S.theme = 'aero'; S.wall = 'aqua'; S.bubbles = 0.5;
   for (const [t, a] of [['bar', 'dolphin'], ['kick', 'bubbles']]) if (!S.matrix[t].includes(a)) S.matrix[t].push(a);
@@ -1252,7 +1280,7 @@ Object.assign(MT, {
   gain: { label: 'Input gain', knob: v => { S.gain = Math.round(v * 80) / 20; A.setGain(S.gain); $('gain').value = S.gain; $('gainv').textContent = S.gain.toFixed(2); save(); } },
   bubbles: { label: 'Ambient bubbles', knob: v => { const p = knobSeen.bubbles; if (p != null && v > 0 && v < 1 && Math.abs(v - p) < 0.03) return; /* a resting knob jitters; that must not undo the slider */ knobSeen.bubbles = v; if (p == null && v > 0) return; /* first message only tells us where the knob sits */ S.bubbles = v; $('bubbles').value = v; save(); } },
   cursors: { label: 'Cursor count', knob: v => { const n = Math.round(v * 24); if (n !== S.cursors) { setCursorCount(n); $('ncur').value = n; $('ncurv').textContent = n; save(); } } },
-  nwin: { label: 'Window count', knob: v => { const n = 1 + Math.round(v * 8); if (n !== S.nWin) setNWin(n); } },
+  nwin: { label: 'Window count', knob: v => { const n = Math.round(v * 9); if (n !== S.nWin) setNWin(n); } },
 });
 for (const [k, [label, min, max]] of Object.entries(FXP)) MT['fx:' + k] = { label: 'Audio FX: ' + label, short: label, knob: v => setFx({ [k]: lerp(min, max, v), on: k === 'vol' ? S.fx.on : true }) };
 MT.fxon = { label: 'Audio effects on/off', short: 'Audio FX', trig: () => setFx({ on: !S.fx.on }) };

@@ -94,7 +94,7 @@
     </fieldset>
 
     <fieldset id="fs-windows"><legend>Windows</legend>
-      <div class="row"><span class="l">Windows</span><input type="range" id="nwin" min="1" max="9" step="1"><span class="v" id="nwinv"></span></div>
+      <div class="row"><span class="l">Windows</span><input type="range" id="nwin" min="0" max="9" step="1"><span class="v" id="nwinv"></span></div>
       <div class="row"><span class="l">Layout</span><select id="layout" class="grow"></select></div>
       <div class="row"><span class="l">"Bar" fires every</span><select id="barevery"><option>1</option><option>2</option><option>4</option><option>8</option></select> bars</div>
       <div id="slots"></div>
@@ -156,6 +156,7 @@
     </fieldset>
 
     <fieldset id="fs-presets"><legend>Presets</legend>
+      <div class="row"><span class="l">Start from</span><span class="grow" id="starters" style="display:flex;gap:6px;flex-wrap:wrap"></span></div>
       <div class="row presets" id="presets"></div>
       <div style="color:#666">Click to load, Shift+click to save.</div>
     </fieldset>
