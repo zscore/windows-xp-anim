@@ -69,9 +69,9 @@ window.AudioEngine = (() => {
     E.inNode = E.ctx.createMediaStreamSource(E.stream); E.inNode.connect(E.gainNode); // not monitored: avoids feedback
     E.srcName = E.stream.getAudioTracks()[0]?.label || 'Microphone'; E.srcKind = 'mic';
   };
-  E.useTab = async () => {
+  E.useTab = async (nav = navigator) => {
     ensure(); detach();
-    const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const s = await nav.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     if (!s.getAudioTracks().length) { s.getTracks().forEach(t => t.stop()); throw new Error('No audio was shared. Pick a tab and tick "Share tab audio".'); }
     s.getVideoTracks().forEach(t => t.stop());
     E.stream = s; E.inNode = E.ctx.createMediaStreamSource(s); E.inNode.connect(E.gainNode);

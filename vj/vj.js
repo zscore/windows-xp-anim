@@ -25,15 +25,22 @@ const $ = id => PBODY.querySelector('#' + id) || D.stage.querySelector('#' + id)
 const QA = sel => [...PBODY.querySelectorAll(sel), ...D.stage.querySelectorAll(sel)];
 const Q1 = sel => QA(sel)[0];
 let host = D.view, outWin = null, stageScale = 1;
+// Controls can also sit in their own window (for a second screen). actWin is the window the user last clicked or
+// typed in: file pickers and screen/tab capture need a fresh user gesture in the window that asks for them.
+const PANEL = document.getElementById('panel');
+let ctlWin = null, ctlPrev = 'desktop', actWin = window;
+const aw = () => (actWin && !actWin.closed ? actWin : window);
+function trackWin(w) { for (const t of ['pointerdown', 'keydown']) w.addEventListener(t, () => (actWin = w), true); }
+trackWin(window);
 
 // ---------- settings ----------
 const MOD_SRC = ['none', 'sub', 'bass', 'lowmid', 'mid', 'himid', 'high', 'level', 'kick', 'snare', 'hat', 'beat', 'lfo', 'bend', 'note'];
 const MODS = {
-  winPulse: ['Window pulse', 'bass', 0.5], camZoom: ['Camera zoom', 'sub', 0.3], camShake: ['Camera shake', 'kick', 0.2],
+  winPulse: ['Window pulse', 'bass', 0.5], camZoom: ['Camera zoom', 'none', 0.3], camShake: ['Camera shake', 'none', 0.2],
   wallHue: ['Wallpaper hue', 'mid', 0.35], wallBright: ['Wallpaper brightness', 'level', 0.5], titleHue: ['Title bar hue', 'himid', 0.3],
-  vizSpeed: ['Visualizer speed', 'level', 0.6], vizGlitch: ['Visualizer glitch', 'snare', 0.25],
+  vizSpeed: ['Visualizer speed', 'level', 0.6], vizGlitch: ['Visualizer glitch', 'none', 0.25],
   vidBright: ['Video brightness', 'kick', 0.5], vidZoom: ['Video zoom punch', 'kick', 0.4], vidSat: ['Video saturation', 'mid', 0.4], vidHue: ['Video hue', 'none', 0.5],
-  crt: ['CRT scanlines', 'high', 0.3], cursorJitter: ['Cursor jitter', 'hat', 0.5],
+  crt: ['CRT scanlines', 'high', 0.3], cursorJitter: ['Cursor jitter', 'none', 0.5],
 };
 const ACTS = {
   pulse: 'Window pulse', flash: 'Flash', invert: 'Invert', focus: 'Focus next window', layout: 'Next layout', rotate: 'Rotate windows',
@@ -47,13 +54,13 @@ const defaults = () => ({
   nWin: 4, layout: 'grid', barEvery: 2, cursors: 6, pixel: true, crt: true, icons: true, taskbar: true,
   contents: ['spectrum', 'milk', 'scope', 'fire', 'radial', 'plasma', 'stars', 'waterfall', 'mystify'],
   mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
-  matrix: { kick: ['pulse', 'folder', 'shake'], snare: ['focus', 'click', 'glitch'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
-  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, ctlMode: 'panel', loopBars: 0, track: 1, autoNext: false, midi: { map: {} },
+  matrix: { kick: ['pulse', 'folder'], snare: ['focus', 'click'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
+  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, ctlMode: 'desktop', loopBars: 0, track: 1, autoNext: false, midi: { src: {}, assign: {} },
 });
 function merge(d, s) {
   const o = { ...d, ...s, mods: { ...d.mods }, matrix: { ...d.matrix, ...(s.matrix || {}) }, sens: { ...d.sens, ...(s.sens || {}) } };
   for (const k in d.mods) if (s.mods?.[k]) o.mods[k] = { ...d.mods[k], ...s.mods[k] };
-  o.midi = { map: { ...(s.midi?.map || {}) } };
+  o.midi = { src: { ...(s.midi?.src || {}) }, assign: { ...(s.midi?.assign || {}) } };
   o.contents = d.contents.map((c, i) => (VIZ[s.contents?.[i]] ? s.contents[i] : c));
   return o;
 }
@@ -61,9 +68,17 @@ const store = {
   get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-let S = merge(defaults(), store.get('xpvj') || {});
+// v2 changed the starting screen: controls on the desktop, no shake/glitch/jitter. Settings saved before that
+// are moved over once; anything switched back on afterwards sticks.
+const saved = store.get('xpvj') || {};
+if (saved.matrix && !(saved.v >= 2)) {
+  saved.ctlMode = 'desktop';
+  for (const t in saved.matrix) saved.matrix[t] = saved.matrix[t].filter(a => a !== 'shake' && a !== 'glitch');
+  for (const k of ['camShake', 'camZoom', 'vizGlitch', 'cursorJitter']) if (saved.mods?.[k]) saved.mods[k].src = 'none';
+}
+let S = merge(defaults(), saved); S.v = 2;
 if (!(S.track >= 0 && S.track < TRACKS.length)) S.track = 0;
-let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('xpvj', S), 300); };
+let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('xpvj', ctlWin ? { ...S, ctlMode: ctlPrev } : S), 300); };
 
 // ---------- media ----------
 const media = []; let mediaN = 0, webcam = null, screenCap = null;
@@ -94,7 +109,8 @@ async function toggleWebcam() {
 async function toggleScreen() {
   if (screenCap) { screenCap.el.srcObject.getTracks().forEach(t => t.stop()); screenCap.el.remove(); screenCap = null; wins.forEach(w => { if (w.content === 'screen') setContent(w, 'mirror'); }); syncMediaUI(); return; }
   try {
-    const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include' });
+    const cw = aw(), self = cw === ctlWin ? {} : { preferCurrentTab: true, selfBrowserSurface: 'include' }; // from the controls window, pick the output yourself
+    const s = await cw.navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false, ...self });
     const v = mk('video'); v.muted = true; v.playsInline = true; v.srcObject = s; pool.append(v); await v.play();
     screenCap = { key: 'screen', name: 'Screen share', el: v, cue: 0, live: true };
     s.getVideoTracks()[0].addEventListener('ended', () => { if (screenCap) toggleScreen(); });
@@ -107,6 +123,12 @@ const contentKeys = () => [...VIZ_KEYS, ...media.map(m => m.key), ...(webcam ? [
 function contentInfo(k) {
   if (VIZ[k]) return { name: VIZ[k].name, title: VIZ[k].title, icon: VIZ[k].icon };
   const m = mediaOf(k); return { name: m ? m.name : 'No media', title: `${m ? m.name : 'No media'} - Media Player`, icon: k === 'webcam' ? 'icon-user' : k === 'screen' ? 'icon-network' : 'icon-image' };
+}
+function pickFile(video) {
+  const d = aw().document; d.getElementById('pick')?.remove();
+  const inp = d.createElement('input'); Object.assign(inp, { type: 'file', id: 'pick', hidden: true, accept: video ? 'video/*' : 'audio/*', multiple: !!video });
+  inp.addEventListener('change', () => { if (video) handleFiles(inp.files); else if (inp.files[0]) startSource('file', inp.files[0]); inp.remove(); });
+  d.body.append(inp); inp.click();
 }
 function handleFiles(files, target) {
   let first = true;
@@ -239,13 +261,15 @@ const FOLDERS = {
     { icon: 'icon-folder-music', label: 'My Music', go: 'music' }, { icon: 'icon-recycle', label: 'Recycle Bin', go: 'bin' },
     { icon: 'icon-settings', label: 'VJ Control Panel', go: 'cp' }] },
   cp: { title: 'VJ Control Panel', icon: 'icon-settings', items: () => [...Object.entries(UTILS).map(([k, u]) => ({ icon: u.icon, label: u.title, run: () => openUtil(k) })),
+    { icon: 'icon-drive', label: 'MPK Mini Setup', run: () => openMpk() },
+    { icon: 'icon-network', label: 'Controls in a second window', run: () => openCtlWin() },
     { icon: 'icon-logoff', label: 'Use the side panel instead', run: () => setCtlMode('panel') }] },
   viz: { title: 'Visualizations', icon: 'icon-folder-open', items: () => VIZ_KEYS.map(k => ({ icon: VIZ[k].icon, label: VIZ[k].name, run: () => openContent(k) })) },
   videos: { title: 'My Videos', icon: 'icon-folder-pictures', items: () => [
     ...media.map(m => ({ icon: 'icon-image', label: m.name, run: () => openContent(m.key) })),
     webcam ? { icon: 'icon-user', label: 'Webcam', run: () => openContent('webcam') } : { icon: 'icon-user', label: 'Start webcam', run: () => toggleWebcam() },
     screenCap ? { icon: 'icon-network', label: 'Screen share', run: () => openContent('screen') } : { icon: 'icon-network', label: 'Share screen/tab…', run: () => toggleScreen() },
-    { icon: 'icon-folder-open', label: 'Add videos…', run: () => $('vfile').click() }] },
+    { icon: 'icon-folder-open', label: 'Add videos…', run: () => pickFile(true) }] },
   music: { title: 'My Music', icon: 'icon-folder-music', items: () => [
     ...ALBUMS.map(a => ({ icon: 'icon-folder-music', label: a, go: 'album:' + a })),
     { icon: 'icon-document', label: 'Open audio file…', run: () => startSource('file') },
@@ -669,7 +693,7 @@ function frame() {
   if (T - clockT > 1) { clockT = T; D.clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
   D.traybpm.textContent = (LOOP.rec ? '● REC  ' : '') + `♪ ${Math.round(A.bpm)}`;
 
-  if (document.body.classList.contains('ui') || S.ctlMode === 'desktop') drawPanel();
+  if (ctlWin || document.body.classList.contains('ui') || S.ctlMode === 'desktop') drawPanel();
   (outWin && !outWin.closed ? outWin : window).requestAnimationFrame(frame);
 }
 
@@ -689,7 +713,7 @@ function popOut() {
   d.close();
   host = d.getElementById('view'); host.append(D.stage);
   document.body.classList.add('popped');
-  outWin.addEventListener('resize', fit); outWin.addEventListener('keydown', onKey);
+  outWin.addEventListener('resize', fit); outWin.addEventListener('keydown', onKey); trackWin(outWin);
   outWin.addEventListener('pagehide', () => { host = D.view; D.view.append(D.stage); document.body.classList.remove('popped'); outWin = null; fit(); requestAnimationFrame(frame); });
   setTimeout(fit, 50); fit();
   outWin.requestAnimationFrame(frame);
@@ -699,13 +723,34 @@ function fullscreen() {
   if (d.fullscreenElement) d.exitFullscreen();
   else { d.documentElement.requestFullscreen?.(); if (d === document) toggleUI(false); }
 }
-function toggleUI(on) { document.body.classList.toggle('ui', on); setTimeout(fit, 0); }
+function toggleUI(on) { document.body.classList.toggle('ui', ctlWin ? false : on); setTimeout(fit, 0); }
+// The side panel in its own window, e.g. on a second screen. The same DOM nodes move over, so every control keeps working.
+function openCtlWin() {
+  if (ctlWin && !ctlWin.closed) { ctlWin.focus(); return; }
+  const w = window.open('', 'xpvj-controls', 'width=1100,height=860');
+  if (!w) { status('The controls window was blocked. Allow pop-ups for this page.'); return; }
+  const prev = S.ctlMode, d = w.document;
+  d.open();
+  d.write(`<!doctype html><html class="ctl"><head><meta charset="utf-8"><title>XP VJ — Controls</title><link rel="stylesheet" href="${new URL('../xp.css', location)}"><link rel="stylesheet" href="${new URL('vj.css', location)}"></head><body class="xp"></body></html>`);
+  d.close();
+  setCtlMode('panel'); ctlPrev = prev;
+  ctlWin = w; d.body.append(PANEL); toggleUI(false);
+  w.addEventListener('keydown', onKey); trackWin(w);
+  w.addEventListener('pagehide', () => { if (ctlWin === w) { dockCtl(); setCtlMode(ctlPrev); } });
+  status('Controls are in their own window: drag it to your second screen. Close it (or press K) to bring them back.');
+}
+function dockCtl() {
+  if (!ctlWin) return;
+  const w = ctlWin; ctlWin = null; if (actWin === w) actWin = window;
+  document.body.append(PANEL); if (!w.closed) w.close();
+}
+window.addEventListener('pagehide', () => ctlWin?.close());
 
 // ---------- audio sources ----------
 function status(msg) { $('status').textContent = msg; D.splashmsg.textContent = msg; }
 async function startSource(src, file) {
   try {
-    if (src === 'file' && !file) { $('afile').click(); return; }
+    if (src === 'file' && !file) { pickFile(false); return; }
     status('Starting…');
     if (src === 'track') {
       const t = TRACKS[S.track]; if (!t) throw new Error('No tracks found. Run npm run vj:tracks');
@@ -714,7 +759,7 @@ async function startSource(src, file) {
       A.el.loop = !S.autoNext;
     }
     else if (src === 'mic') await A.useMic($('dev').value || undefined);
-    else if (src === 'tab') await A.useTab();
+    else if (src === 'tab') await A.useTab(aw().navigator);
     else if (src === 'file') { await A.useFile(file, file.name); A.el.loop = true; }
     A.setGain(S.gain);
     status('Listening: ' + A.srcName);
@@ -772,9 +817,7 @@ function buildPanel() {
   $('presets').innerHTML = [1, 2, 3, 4, 5, 6].map(i => `<button class="xp-button" data-p="${i}">${i}</button>`).join('');
 
   document.querySelectorAll('[data-src]').forEach(b => b.addEventListener('click', () => startSource(b.dataset.src)));
-  $('afile').addEventListener('change', e => { const f = e.target.files[0]; if (f) startSource('file', f); e.target.value = ''; });
-  $('vfile').addEventListener('change', e => { handleFiles(e.target.files); e.target.value = ''; });
-  $('addvid').addEventListener('click', () => $('vfile').click());
+  $('addvid').addEventListener('click', () => pickFile(true));
   $('cam').addEventListener('click', toggleWebcam);
   const trackOpts = ALBUMS.map(a => `<optgroup label="${esc(a)}">` + TRACKS.map((t, i) => t.album === a ? `<option value="${i}">${String(t.n).padStart(2, '0')} ${esc(t.title)}</option>` : '').join('') + '</optgroup>').join('');
   QA('.trackpick').forEach(sel => { sel.innerHTML = trackOpts; sel.addEventListener('change', () => playTrack(+sel.value)); });
@@ -816,6 +859,7 @@ function buildPanel() {
   $('burstbtn').addEventListener('click', () => ACT.bubbles(1));
   $('aeropreset').addEventListener('click', goAero);
   $('todesk').addEventListener('click', () => setCtlMode('desktop'));
+  $('toctl').addEventListener('click', openCtlWin);
   $('looprec').addEventListener('click', toggleRec);
   $('loopundo').addEventListener('click', undoLoop);
   $('loopclear').addEventListener('click', clearLoops);
@@ -827,11 +871,11 @@ function buildPanel() {
   });
   $('popout').addEventListener('click', popOut);
   $('fs').addEventListener('click', fullscreen);
-  $('pclose').addEventListener('click', () => toggleUI(false));
+  $('pclose').addEventListener('click', () => (ctlWin ? ctlWin.close() : toggleUI(false)));
   $('presets').addEventListener('click', e => {
     const i = e.target.dataset.p; if (!i) return;
     if (e.shiftKey) { store.set('xpvj.p' + i, S); status(`Saved preset ${i}`); }
-    else { const p = store.get('xpvj.p' + i); if (!p) { status(`Preset ${i} is empty. Shift+click to save.`); return; } const midi = S.midi; S = merge(defaults(), p); S.midi = midi; applyAll(); status(`Loaded preset ${i}`); }
+    else { const p = store.get('xpvj.p' + i); if (!p) { status(`Preset ${i} is empty. Shift+click to save.`); return; } const { midi, ctlMode } = S; S = merge(defaults(), p); Object.assign(S, { midi, ctlMode, v: 2 }); applyAll(); status(`Loaded preset ${i}`); }
     syncUI();
   });
 }
@@ -899,8 +943,8 @@ function onKey(e) {
     h: () => (S.ctlMode === 'desktop' ? D.stage.classList.toggle('hideutil') : toggleUI()), f: fullscreen, p: popOut, t: () => { A.tap(); S.autoBpm = false; syncUI(); }, y: () => A.resync(),
     ' ': () => ACT.flash(1), b: () => D.stage.classList.toggle('blackout'), i: ACT.invert, g: () => ACT.glitch(1), x: () => ACT.error(1),
     n: () => ACT.folder(1), c: () => ACT.clone(1), q: () => A.trigger('kick', 1), w: () => A.trigger('snare', 1), e: () => A.trigger('hat', 1),
-    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), d: () => ACT.dolphin(1), u: () => ACT.bubbles(1),
-    k: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
+    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), j: openMpk, escape: () => { if (MPK.detect) { MPK.detect = false; renderMpk(); } }, d: () => ACT.dolphin(1), u: () => ACT.bubbles(1),
+    k: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'), s: openCtlWin,
     a: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); }, ',': () => stepTrack(-1), '.': () => stepTrack(1), '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
   };
   map.z = () => (e.shiftKey ? undoLoop() : toggleRec());
@@ -925,7 +969,7 @@ const UTILS = {
   media: { title: 'Media Library', icon: 'icon-folder-pictures', desc: 'Videos, webcam, screen', fs: ['fs-media'], w: 360, h: 260 },
   trig: { title: 'Trigger Matrix', icon: 'icon-search', desc: 'Hits → actions', fs: ['fs-trig'], w: 360, h: 560 },
   mods: { title: 'Modulation', icon: 'icon-network', desc: 'Bands → parameters', fs: ['fs-mods'], w: 360, h: 430 },
-  midi: { title: 'MIDI Controller', icon: 'icon-drive', desc: 'Pads, keys, knobs', fs: ['fs-midi'], w: 370, h: 400 },
+  midi: { title: 'MIDI Controller', icon: 'icon-drive', desc: 'Pads, keys, knobs', fs: ['fs-midi'], w: 370, h: 230 },
   loop: { title: 'Cursor Looper', icon: 'icon-restart', desc: 'Record & loop your mouse', fs: ['fs-loop'], w: 360, h: 320 },
   presets: { title: 'Presets', icon: 'icon-cd', desc: 'Save and recall', fs: ['fs-presets'], w: 330, h: 150 },
   help: { title: 'Keyboard Help', icon: 'icon-question', desc: 'Shortcuts', fs: ['fs-keys'], w: 360, h: 290 },
@@ -952,7 +996,7 @@ function openUtil(k) {
 function minimizeUtil(k) { const u = UTILS[k]; u.min = true; u.el.style.display = 'none'; updateTasks(); }
 function closeUtil(k) { const u = UTILS[k]; u.open = false; u.min = false; u.el.style.display = 'none'; updateTasks(); }
 function setCtlMode(mode, open = ['audio', 'aero']) {
-  S.ctlMode = mode; save();
+  dockCtl(); S.ctlMode = mode; save();
   if (mode === 'desktop') {
     Object.keys(UTILS).forEach((k, i) => { const u = UTILS[k]; if (!u.el) mkUtil(k, i); u.fs.forEach(id => u.body.append(FS_ORDER.find(f => f.id === id))); });
     toggleUI(false); D.stage.classList.add('deskctl');
@@ -972,9 +1016,10 @@ function toggleStart() {
     <div class="xp-sm-cols"><ul>${Object.entries(UTILS).map(([k, u]) => `<li data-u="${k}"><img src="${AS(u.icon)}"><div><b>${u.title}</b><small>${u.desc}</small></div></li>`).join('')}</ul>
     <ul class="xp-sm-right"><li data-x="root"><img src="${AS('icon-computer')}">My Computer</li><li data-x="viz"><img src="${AS('icon-folder-open')}">Visualizations</li>
     <li data-x="videos"><img src="${AS('icon-folder-pictures')}">My Videos</li><li data-x="music"><img src="${AS('icon-folder-music')}">My Music</li>
-    <li data-x="cp"><img src="${AS('icon-settings')}">Control Panel</li><li class="sep"></li>
+    <li data-x="cp"><img src="${AS('icon-settings')}">Control Panel</li><li data-a="mpk"><img src="${AS('icon-drive')}">MPK Mini Setup</li><li class="sep"></li>
     <li data-a="aero"><img src="${AS('icon-internet')}">Go full Aero</li><li data-a="dolphin"><img src="${AS('icon-shield')}">Release a dolphin</li>
-    <li data-a="panel"><img src="${AS('icon-logoff')}">${S.ctlMode === 'desktop' ? 'Use side panel' : 'Controls on desktop'}</li></ul></div>
+    <li data-a="panel"><img src="${AS('icon-logoff')}">${S.ctlMode === 'desktop' ? 'Use side panel' : 'Controls on desktop'}</li>
+    <li data-a="ctlwin"><img src="${AS('icon-network')}">Controls in a second window</li></ul></div>
     <div class="xp-sm-foot"><span data-a="manual"><img src="${AS('icon-logoff')}">${S.manual ? 'Auto cursors' : 'Manual mouse'}</span><span data-a="black"><img src="${AS('icon-power')}">Turn Off Visuals</span></div>`;
   m.hidden = false; m.style.zIndex = ++uz;
 }
@@ -983,7 +1028,7 @@ D.startmenu.addEventListener('click', e => {
   D.startmenu.hidden = true;
   const { u, x, a } = t.dataset;
   if (u) openUtil(u); else if (x) openExplorer(x);
-  else ({ aero: goAero, dolphin: () => ACT.dolphin(1), panel: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
+  else ({ mpk: openMpk, ctlwin: openCtlWin, aero: goAero, dolphin: () => ACT.dolphin(1), panel: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
     manual: () => setManual(!S.manual), black: () => D.stage.classList.toggle('blackout') })[a]?.();
 });
 
@@ -1087,22 +1132,24 @@ function syncLoopUI() {
 }
 
 // ---------- MIDI controller (Web MIDI: pads, keys, knobs) ----------
-// Every message resolves to one target: a learned binding if there is one, else the default map.
-// Trigger targets fire on note-on (velocity → strength); knob targets follow a CC value 0..1.
+// Targets (MT) are the things a control can do: triggers fire on a hit (velocity → strength), knobs follow a 0..1 value.
+// Slots are the physical controls drawn in the MPK Mini Setup app. Each pad/knob slot listens to one MIDI message
+// (slotSrc: default, or found with Detect) and does one target (slotTgt: default, or chosen in the app).
+// Keyboard keys are slots per pitch class, so they work in every octave and need no detection.
 const MIDI = window.MidiIn, MT = {};
 for (const [a, label] of Object.entries(ACTS)) MT['act:' + a] = { label, trig: s => ACT[a](s), rec: true };
-for (const k of ['kick', 'snare', 'hat']) MT['hit:' + k] = { label: `Fake ${k} (fires its trigger row)`, trig: s => A.trigger(k, s), rec: true };
+for (const k of ['kick', 'snare', 'hat']) MT['hit:' + k] = { label: `Fake ${k} (fires its trigger row)`, short: k[0].toUpperCase() + k.slice(1), trig: s => A.trigger(k, s), rec: true };
 Object.assign(MT, {
   black: { label: 'Blackout', trig: () => D.stage.classList.toggle('blackout'), rec: true },
-  random: { label: 'Randomize contents', trig: () => randomize() },
+  random: { label: 'Randomize contents', short: 'Randomize', trig: () => randomize() },
   tap: { label: 'Tap tempo', trig: () => { A.tap(); S.autoBpm = false; syncUI(); } },
   resync: { label: 'Beat 1 now', trig: () => A.resync() },
-  rec: { label: 'Looper record / stop', trig: () => toggleRec() },
-  undo: { label: 'Looper undo layer', trig: () => undoLoop() },
+  rec: { label: 'Looper record / stop', short: 'Looper rec', trig: () => toggleRec() },
+  undo: { label: 'Looper undo layer', short: 'Looper undo', trig: () => undoLoop() },
   next: { label: 'Next track', trig: () => stepTrack(1) },
-  prev: { label: 'Previous track', trig: () => stepTrack(-1) },
-  manual: { label: 'Manual mouse on/off', trig: () => setManual(!S.manual) },
-  aero: { label: 'Aero theme on/off', trig: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); } },
+  prev: { label: 'Previous track', short: 'Prev track', trig: () => stepTrack(-1) },
+  manual: { label: 'Manual mouse on/off', short: 'Manual mouse', trig: () => setManual(!S.manual) },
+  aero: { label: 'Aero theme on/off', short: 'Aero theme', trig: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); } },
 });
 for (const [k, [label]] of Object.entries(MODS)) MT['bias:' + k] = { label, knob: v => (bias[k] = v) };
 Object.assign(MT, {
@@ -1111,34 +1158,36 @@ Object.assign(MT, {
   cursors: { label: 'Cursor count', knob: v => { const n = Math.round(v * 24); if (n !== S.cursors) { setCursorCount(n); $('ncur').value = n; $('ncurv').textContent = n; save(); } } },
   nwin: { label: 'Window count', knob: v => { const n = 1 + Math.round(v * 8); if (n !== S.nWin) setNWin(n); } },
 });
-// Defaults. Keys: pitch class → hit/effect, in any octave. Channel-10 notes (drum pads): scene changes, pad 1–8
-// from note 36 or 44 up. CC 1–8 (the MPK mini's knobs): parameter offsets.
+const tgtShort = id => (MT[id] ? MT[id].short || MT[id].label : '—');
 const KEY_DEF = ['hit:kick', 'act:dolphin', 'hit:snare', 'act:bubbles', 'hit:hat', 'act:flash', 'act:invert', 'act:glitch', 'act:clone', 'act:error', 'act:marquee', 'act:folder'];
-const PAD_DEF = ['act:layout', 'act:rotate', 'act:shuffle', 'act:focus', 'random', 'act:step', 'tap', 'rec'];
-const CC_DEF = { 1: 'bias:wallHue', 2: 'bias:titleHue', 3: 'bias:camZoom', 4: 'bias:vizSpeed', 5: 'bias:vizGlitch', 6: 'bias:crt', 7: 'bubbles', 8: 'cursors' };
-let midiBy = {}, midiLearn = false;
-const ccPrev = {};
+const PAD_DEF = ['act:layout', 'act:rotate', 'act:shuffle', 'act:focus', 'random', 'act:step', 'tap', 'rec',
+  'act:dolphin', 'act:bubbles', 'act:error', 'act:marquee', 'black', 'act:invert', 'next', 'undo'];
+const KNOB_DEF = ['bias:wallHue', 'bias:titleHue', 'bias:camZoom', 'bias:vizSpeed', 'bias:vizGlitch', 'bias:crt', 'bubbles', 'cursors'];
+const NOTES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const SLOTS = { joy: { kind: 'joy', name: 'Joystick' } };
+PAD_DEF.forEach((def, i) => (SLOTS['pad' + (i + 1)] = { kind: 'pad', n: i % 8 + 1, bank: i < 8 ? 'A' : 'B', name: `Pad ${i % 8 + 1} (bank ${i < 8 ? 'A' : 'B'})`, src: `n10:${36 + i}`, def }));
+KNOB_DEF.forEach((def, i) => (SLOTS['knob' + (i + 1)] = { kind: 'knob', n: i + 1, name: `Knob ${i + 1}`, src: `c1:${i + 1}`, def }));
+KEY_DEF.forEach((def, pc) => (SLOTS['key' + pc] = { kind: 'key', name: `${NOTES[pc]} keys (every octave)`, def }));
+const slotSrc = id => S.midi.src[id] ?? SLOTS[id].src;
+const slotTgt = id => S.midi.assign[id] ?? SLOTS[id].def;
+let srcBy = {};
+function midiIndex() { srcBy = {}; for (const id in SLOTS) { const k = SLOTS[id].src && slotSrc(id); if (k) srcBy[k] = id; } }
 const ctlName = key => { const [, kind, ch, num] = key.match(/^(.)(\d+):(\d+)$/); return `ch${ch} ${kind === 'n' ? 'note' : 'CC'} ${num}`; };
-function midiIndex() {
-  midiBy = {};
-  for (const [id, key] of Object.entries(S.midi.map)) { if (MT[id]) midiBy[key] = id; else delete S.midi.map[id]; }
-}
-function midiTarget(kind, ch, num) {
-  const id = midiBy[`${kind}${ch}:${num}`]; if (id) return id;
-  if (kind === 'n') return ch === 10 ? PAD_DEF[(((num - 36) % 8) + 8) % 8] : KEY_DEF[num % 12];
-  return CC_DEF[num];
-}
+const ccPrev = {};
+function midiSay(text) { $('midilast').textContent = text; const e = MPK.el?.querySelector('.mpk-last'); if (e) e.textContent = text; }
 function midiIn(kind, ch, num, v) {
   const key = `${kind}${ch}:${num}`;
-  if (midiLearn) {
-    if (v === 0) return; // a pad release must not grab the binding
-    const id = $('miditgt').value;
-    for (const k in S.midi.map) if (S.midi.map[k] === key) delete S.midi.map[k];
-    S.midi.map[id] = key; midiLearn = false; midiIndex(); save(); syncMidiUI();
-    $('midilast').textContent = `Assigned ${ctlName(key)} → ${MT[id].label}`;
+  if (MPK.detect) {
+    // key === lastDet: the knob that was just detected is still turning; it must not grab the next slot too
+    if (v === 0 || key === MPK.lastDet || (SLOTS[MPK.sel].kind === 'knob' && kind !== 'c')) return;
+    for (const id in SLOTS) if (id !== MPK.sel && SLOTS[id].src && slotSrc(id) === key) S.midi.src[id] = '';
+    S.midi.src[MPK.sel] = key; MPK.lastDet = key;
+    midiSay(`${SLOTS[MPK.sel].name} is ${ctlName(key)}`);
+    if (SLOTS[MPK.sel].n === 8) MPK.detect = false; /* end of the row of eight */ else MPK.sel = MPK.sel.replace(/\d+$/, d => +d + 1);
+    midiIndex(); save(); renderMpk();
     return;
   }
-  const id = midiTarget(kind, ch, num), t = MT[id];
+  const slot = srcBy[key] || (kind === 'n' ? 'key' + num % 12 : null), id = slot && slotTgt(slot), t = MT[id];
   const rising = kind === 'n' ? v > 0 : v > 0 && !(ccPrev[key] > 0);
   if (kind === 'c') ccPrev[key] = v;
   if (t?.knob) t.knob(v);
@@ -1146,27 +1195,102 @@ function midiIn(kind, ch, num, v) {
     const s = 0.3 + 0.7 * v; t.trig(s);
     if (t.rec && LOOP.rec) LOOP.rec.ev.push({ b: A.beatPos - LOOP.rec.origin, type: 'midi', id, s });
   }
-  if (v > 0 || kind === 'c') $('midilast').textContent = `${ctlName(key)} = ${Math.round(v * 127)} → ${t ? t.label : 'nothing assigned'}`;
+  mpkLive(slot, num, v);
+  if (v > 0 || kind === 'c') midiSay(`${ctlName(key)} = ${Math.round(v * 127)} → ${slot ? `${SLOTS[slot].name}: ${t ? t.label : 'nothing'}` : 'not set up yet (select a control and press Detect)'}`);
 }
 function syncMidiUI() {
-  const st = $('midistatus'); if (!st) return;
-  st.textContent = MIDI.error ? '⚠ ' + MIDI.error : !MIDI.ok ? 'Not connected' : MIDI.names.length ? 'Connected: ' + MIDI.names.join(', ') : 'No MIDI devices found. Plug one in.';
-  const b = $('midilearn'); b.textContent = midiLearn ? 'Now touch a pad, key or knob… (cancel)' : 'Learn'; b.classList.toggle('recording', midiLearn);
-  $('midimap').innerHTML = Object.entries(S.midi.map).map(([id, key]) => `<div class="vid"><span>${ctlName(key)} → ${esc(MT[id].label)}</span><button class="xp-button" data-mx="${esc(id)}">✕</button></div>`).join('');
+  const text = MIDI.error ? '⚠ ' + MIDI.error : !MIDI.ok ? 'Not connected' : MIDI.names.length ? 'Connected: ' + MIDI.names.join(', ') : 'No MIDI devices found. Plug one in.';
+  $('midistatus').textContent = text;
+  const e = MPK.el?.querySelector('.mpk-dev'); if (e) e.textContent = text;
 }
 function initMidi() {
-  const opts = f => Object.entries(MT).filter(([, t]) => f(t)).map(([id, t]) => `<option value="${id}">${esc(t.label)}</option>`).join('');
-  $('miditgt').innerHTML = `<optgroup label="Triggers (pads, keys)">${opts(t => t.trig)}</optgroup><optgroup label="Knobs">${opts(t => t.knob)}</optgroup>`;
   $('midion').addEventListener('click', () => MIDI.start());
-  $('midilearn').addEventListener('click', () => { midiLearn = !midiLearn; syncMidiUI(); });
-  $('midireset').addEventListener('click', () => { S.midi.map = {}; midiLearn = false; midiIndex(); save(); syncMidiUI(); });
-  $('midimap').addEventListener('click', e => { const id = e.target.dataset.mx; if (!id) return; delete S.midi.map[id]; midiIndex(); save(); syncMidiUI(); });
+  $('mpkopen').addEventListener('click', openMpk);
   MIDI.on('note', (ch, num, v) => { noteEnv = Math.max(noteEnv, v); midiIn('n', ch, num, v); });
   MIDI.on('noteoff', (ch, num) => midiIn('n', ch, num, 0));
   MIDI.on('cc', (ch, num, v) => midiIn('c', ch, num, v));
-  MIDI.on('bend', (ch, v) => (midiBend = v));
+  MIDI.on('bend', (ch, v) => { midiBend = v; const d = MPK.open && MPK.el.querySelector('.mpk-joy i'); if (d) d.style.transform = `translateX(${(v * 15).toFixed(1)}px)`; });
   MIDI.on('ports', syncMidiUI);
   midiIndex(); syncMidiUI(); MIDI.start();
+}
+
+// MPK Mini Setup: a picture of the controller. Click a control to choose what it does; Detect teaches the app
+// which MIDI message a pad or knob sends (it depends on the program loaded on the MPK).
+const MPK = { el: null, rect: { x: 290, y: 70, w: 700, h: 462 }, open: false, sel: 'pad1', bank: 'A', detect: false, lastDet: '', vals: {} };
+function mpkInspector() {
+  const id = MPK.sel, sl = SLOTS[id];
+  if (sl.kind === 'joy') return `<div class="row"><b>Joystick</b></div><div class="hint">Left/right sends pitch bend. It is a Modulation source: open Modulation and pick <b>bend</b> as the source of any parameter. How hard you hit keys and pads is the source <b>note</b>.</div>`;
+  const src = sl.kind === 'key' ? '' : slotSrc(id) ? `listens to ${ctlName(slotSrc(id))}` : 'not detected yet';
+  const cur = slotTgt(id), opt = f => Object.entries(MT).filter(([, t]) => f(t)).map(([k, t]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(t.label)}</option>`).join('');
+  const trig = `<optgroup label="Hits and actions">${opt(t => t.trig)}</optgroup>`, knob = `<optgroup label="Knob parameters">${opt(t => t.knob)}</optgroup>`;
+  const verb = sl.kind === 'knob' ? 'turn' : 'hit';
+  return `<div class="row"><b>${sl.name}</b><span class="grow src">${src}</span>${sl.kind === 'key' ? '' : `<button class="xp-button${MPK.detect ? ' recording' : ''}" data-m="detect">${MPK.detect ? '■ Stop' : 'Detect'}</button>`}</div>
+    <div class="row"><span>Does</span><select class="grow" data-m="tgt"><option value="none">Nothing</option>${sl.kind === 'knob' ? knob + trig : trig + knob}</select>
+      ${MT[cur]?.trig ? '<button class="xp-button" data-m="test">Test</button>' : ''}<button class="xp-button" data-m="def">Default</button></div>
+    <div class="hint${MPK.detect ? ' det' : ''}">${MPK.detect ? `Now ${verb} <b>${sl.name}</b> on the MPK. It moves on to the next ${sl.kind} by itself.`
+      : sl.kind === 'key' ? 'Keys work in every octave. Harder hits are stronger.'
+      : `If this ${sl.kind} does nothing or lights up the wrong control here, press Detect and ${verb} it. Detect keeps going, so you can do all eight in a row.`}</div>`;
+}
+function renderMpk() {
+  if (!MPK.el) return;
+  const cls = id => (id === MPK.sel ? ' sel' : '');
+  const pad = n => { const id = 'pad' + (n + (MPK.bank === 'B' ? 8 : 0)); return `<div class="mpk-pad${cls(id)}" data-slot="${id}"><b>${n}</b><span>${esc(tgtShort(slotTgt(id)))}</span></div>`; };
+  const knob = n => { const id = 'knob' + n; return `<div class="mpk-knob${cls(id)}" data-slot="${id}"><i style="--v:${MPK.vals[id] || 0}"></i><b>K${n}</b><span>${esc(tgtShort(slotTgt(id)))}</span></div>`; };
+  let keys = '', wi = 0;
+  for (let i = 0; i < 25; i++) {
+    const pc = i % 12, id = 'key' + pc, tip = `${NOTES[pc]}: ${tgtShort(slotTgt(id))}`;
+    if ([1, 3, 6, 8, 10].includes(pc)) keys += `<div class="mpk-key blk${cls(id)}" data-slot="${id}" data-k="${i}" title="${esc(tip)}" style="left:${(wi * 100 / 15 - 2.1).toFixed(2)}%"></div>`;
+    else keys += `<div class="mpk-key${cls(id)}" data-slot="${id}" data-k="${i}" title="${esc(tip)}" style="left:${(wi++ * 100 / 15).toFixed(2)}%"><span>${esc(tgtShort(slotTgt(id)))}</span></div>`;
+  }
+  MPK.el.innerHTML = `<div class="xp-titlebar"><img class="icon" src="${AS('icon-drive')}"><span class="xp-title">MPK Mini Setup</span>
+    <div class="xp-controls"><span class="xp-btn-ctl close" data-m="close"><img src="${AS('ctl-close')}" width="13"></span></div></div>
+    <div class="ubody mpk">
+      <div class="mpk-dev"></div>
+      <div class="mpk-unit">
+        <div class="mpk-top">
+          <div class="mpk-side"><div class="mpk-joy${cls('joy')}" data-slot="joy"><i></i></div>
+            <div class="mpk-bank"><span>Pad bank</span><button class="xp-button${MPK.bank === 'A' ? ' bankon' : ''}" data-bank="A">A</button><button class="xp-button${MPK.bank === 'B' ? ' bankon' : ''}" data-bank="B">B</button></div></div>
+          <div class="mpk-pads">${[5, 6, 7, 8, 1, 2, 3, 4].map(pad).join('')}</div>
+          <div class="mpk-knobs">${[1, 2, 3, 4, 5, 6, 7, 8].map(knob).join('')}</div>
+        </div>
+        <div class="mpk-keys">${keys}</div>
+      </div>
+      <fieldset class="mpk-insp">${mpkInspector()}</fieldset>
+      <div class="row"><span class="grow mpk-last">Hit a pad, key or knob to see it here.</span><button class="xp-button" data-m="reset">Reset everything</button></div>
+    </div>`;
+  syncMidiUI();
+}
+function mpkLive(slot, num, v) {
+  if (!MPK.open || !slot) return;
+  const sl = SLOTS[slot];
+  if (sl.kind === 'pad' && sl.bank !== MPK.bank && v > 0) { MPK.bank = sl.bank; if (SLOTS[MPK.sel].kind === 'pad') MPK.sel = slot; renderMpk(); }
+  if (sl.kind === 'knob') { MPK.vals[slot] = v; MPK.el.querySelector(`[data-slot="${slot}"] i`)?.style.setProperty('--v', v); return; }
+  const k = num - 48, sel = sl.kind === 'key' && k >= 0 && k < 25 ? `[data-k="${k}"]` : `[data-slot="${slot}"]`;
+  MPK.el.querySelectorAll(sel).forEach(e => e.classList.toggle('on', v > 0));
+}
+function openMpk() {
+  if (!MPK.el) {
+    const el = MPK.el = mk('div', 'xp-window xwin mpkwin'); D.xlayer.append(el);
+    const apply = () => Object.assign(el.style, { transform: `translate(${MPK.rect.x}px,${MPK.rect.y}px)`, width: MPK.rect.w + 'px', height: MPK.rect.h + 'px' });
+    MPK.apply = apply;
+    attachDrag(el, () => MPK.rect, r => { MPK.rect = r; apply(); }, () => (el.style.zIndex = ++uz));
+    el.addEventListener('click', e => {
+      const m = e.target.closest('[data-m]')?.dataset.m, bank = e.target.closest('[data-bank]')?.dataset.bank, slot = e.target.closest('[data-slot]')?.dataset.slot;
+      if (m === 'close') { el.style.display = 'none'; MPK.open = false; MPK.detect = false; return; }
+      if (m === 'detect') { MPK.detect = !MPK.detect; MPK.lastDet = ''; }
+      else if (m === 'test') MT[slotTgt(MPK.sel)]?.trig(1);
+      else if (m === 'def') { delete S.midi.src[MPK.sel]; delete S.midi.assign[MPK.sel]; midiIndex(); save(); }
+      else if (m === 'reset') { S.midi = { src: {}, assign: {} }; MPK.detect = false; midiIndex(); save(); }
+      else if (bank) { MPK.bank = bank; if (SLOTS[MPK.sel].kind === 'pad') MPK.sel = 'pad' + (SLOTS[MPK.sel].n + (bank === 'B' ? 8 : 0)); }
+      else if (slot) { MPK.sel = slot; MPK.detect = false; }
+      else return;
+      renderMpk();
+    });
+    el.addEventListener('change', e => { if (e.target.dataset.m !== 'tgt') return; S.midi.assign[MPK.sel] = e.target.value; save(); renderMpk(); });
+    el.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  MPK.open = true; renderMpk(); MPK.apply();
+  MPK.el.style.display = ''; MPK.el.style.zIndex = ++uz;
 }
 
 // ---------- boot ----------
@@ -1184,7 +1308,7 @@ D.tasks.addEventListener('click', e => {
 D.stage.querySelector('.xp-start').addEventListener('click', e => { e.stopPropagation(); toggleStart(); });
 D.stage.addEventListener('pointerdown', e => { if (!D.startmenu.hidden && !e.target.closest('#startmenu, .xp-start')) D.startmenu.hidden = true; });
 D.icons.addEventListener('click', e => { const ic = e.target.closest('[data-open]'); D.icons.querySelectorAll('.selected').forEach(x => x.classList.remove('selected')); ic?.classList.add('selected'); });
-D.icons.addEventListener('dblclick', e => { const o = e.target.closest('[data-open]')?.dataset.open; if (o === 'panel') openExplorer('cp'); else if (o) openExplorer(o); });
+D.icons.addEventListener('dblclick', e => { const o = e.target.closest('[data-open]')?.dataset.open; if (o === 'panel') openExplorer('cp'); else if (o === 'mpk') openMpk(); else if (o) openExplorer(o); });
 D.desk.addEventListener('pointerdown', () => D.icons.querySelectorAll('.selected').forEach(x => x.classList.remove('selected')));
 D.folders.addEventListener('dblclick', e => { if (e.target.closest('.folder')) openContent(pick(VIZ_KEYS)); });
 D.stage.addEventListener('pointerdown', e => { if (S.manual && e.button === 0) { const p = toStage(e); ripple(p.x, p.y); } }, true);

@@ -78,8 +78,8 @@ table.mx th.lamp { transition: background .05s; border-radius: 3px; }
 table.mx th.lamp.on { background: #ffd34d; color: #000; }
 table.md td:nth-child(2) select { width: 82px; }
 table.md td:nth-child(3) input { width: 100%; }
-#vids .vid, #midimap .vid { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
-#vids .vid span, #midimap .vid span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#vids .vid { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+#vids .vid span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .keys { columns: 2; column-gap: 12px; color: #444; line-height: 1.55; }
 .keys b { display: inline-block; min-width: 22px; color: #000; }
 .presets .xp-button { width: 40px; }
@@ -159,3 +159,45 @@ body.dragging #dropzone { display: grid; }
 #ghosts { position: absolute; inset: 0; pointer-events: none; }
 .ghost { filter: drop-shadow(0 0 3px rgba(255,255,255,.9)); }
 .xp-button.recording { color: #c00; font-weight: bold; }
+
+/* MPK Mini Setup */
+.mpkwin .mpk { gap: 6px; user-select: none; }
+.mpk-dev { color: #555; }
+.mpk-unit { background: linear-gradient(#3a3d44, #1c1d21); border-radius: 8px; padding: 10px; border: 1px solid #000; box-shadow: inset 0 1px 0 rgba(255,255,255,.25); }
+.mpk-top { display: flex; gap: 12px; align-items: stretch; }
+.mpk-side { width: 62px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: space-between; color: #bbb; font-size: 10px; text-align: center; }
+.mpk-joy { width: 46px; height: 46px; border-radius: 50%; background: #111; border: 2px solid #555; display: flex; align-items: center; justify-content: center; }
+.mpk-joy i { width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #f66, #a00); }
+.mpk-bank { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.mpk-bank span { width: 100%; }
+.mpk-bank .xp-button { min-width: 0; width: 26px; flex: none; padding: 0; }
+.mpk-bank .xp-button.bankon { background: #ffd34d; font-weight: bold; }
+.mpk-pads { flex: 1.15; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.mpk-pad { height: 58px; border-radius: 5px; background: linear-gradient(#5b5e66, #3d3f45); border: 1px solid #111; color: #ddd; padding: 3px 4px; font-size: 10px; line-height: 1.15; overflow: hidden; display: flex; flex-direction: column; }
+.mpk-pad b { color: #ff8a70; }
+.mpk-pad.on { background: #ff5a3c; color: #fff; box-shadow: 0 0 10px #ff5a3c; }
+.mpk-pad.on b { color: #fff; }
+.mpk-knobs { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 6px; }
+.mpk-knob { display: flex; flex-direction: column; align-items: center; color: #ddd; font-size: 10px; line-height: 1.15; text-align: center; border-radius: 5px; border: 1px solid transparent; padding: 2px 0; overflow: hidden; height: 58px; }
+.mpk-knob b { display: none; }
+.mpk-knob i { width: 26px; height: 26px; flex: none; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #777, #222); border: 1px solid #000; position: relative; transform: rotate(calc(-135deg + var(--v) * 270deg)); margin-bottom: 2px; }
+.mpk-knob i::after { content: ''; position: absolute; left: 50%; top: 1px; width: 2px; height: 9px; margin-left: -1px; background: #fff; }
+.mpk-keys { position: relative; height: 84px; margin-top: 10px; }
+.mpk-key { position: absolute; top: 0; width: 6.6667%; height: 100%; background: linear-gradient(#fff, #e4e4e4); border: 1px solid #333; border-radius: 0 0 3px 3px; display: flex; align-items: flex-end; justify-content: center; }
+.mpk-key span { font-size: 9px; line-height: 1.05; color: #444; text-align: center; padding: 0 1px 3px; overflow: hidden; max-height: 40px; }
+.mpk-key.blk { width: 4.2%; height: 58%; background: linear-gradient(#444, #000); z-index: 1; }
+.mpk-key.on { background: #5ad1ff; }
+.mpk-pad.sel, .mpk-knob.sel, .mpk-joy.sel { outline: 2px solid #ffd34d; outline-offset: 1px; }
+.mpk-key.sel { box-shadow: inset 0 -7px 0 #ffd34d; }
+.mpk-insp { background: #f6f5ee; margin: 0; }
+.mpk-insp .row:first-child { margin-top: 0; }
+.mpk-insp .src, .mpk-insp .hint, .mpk-last { color: #666; }
+.mpk-insp .hint.det { color: #c00; }
+.mpk-pad, .mpk-knob, .mpk-key, .mpk-joy { cursor: inherit; }
+
+/* ---------- controls in their own window (second screen) ---------- */
+html.ctl, html.ctl body { height: auto; min-height: 100%; overflow: auto; background: #ece9d8; }
+html.ctl #panel { position: static; display: flex; width: auto; min-height: 100vh; box-sizing: border-box; }
+html.ctl .pbody { display: block; overflow: visible; columns: 340px; column-gap: 8px; }
+html.ctl .pbody > * { break-inside: avoid; margin: 0 0 8px; }
+html.ctl #toctl { display: none; }

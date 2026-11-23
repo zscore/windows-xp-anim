@@ -18,6 +18,7 @@
         <div class="xp-desk-icon" data-open="videos"><img src="../assets/icon-folder-pictures.svg"><span>My Videos</span></div>
         <div class="xp-desk-icon" data-open="bin"><img src="../assets/icon-recycle.svg"><span>Recycle Bin</span></div>
         <div class="xp-desk-icon" data-open="panel"><img src="../assets/icon-settings.svg"><span>VJ Control Panel</span></div>
+        <div class="xp-desk-icon" data-open="mpk"><img src="../assets/icon-drive.svg"><span>MPK Mini Setup</span></div>
       </div>
       <div id="folders"></div>
       <div id="wins"></div>
@@ -62,6 +63,7 @@
     <div class="xp-controls"><span class="xp-btn-ctl close" id="pclose" title="Hide (H)"><img src="../assets/ctl-close.svg" width="13"></span></div></div>
   <div class="pbody">
     <div class="row"><button class="xp-button" id="todesk" style="flex:1;height:28px"><b>⇱ Put controls on the desktop (K)</b></button></div>
+    <div class="row"><button class="xp-button" id="toctl" style="flex:1;height:28px"><b>⧉ Controls in a second window (S)</b></button></div>
     <fieldset id="fs-audio"><legend>Audio input</legend>
       <div class="row">
         <button class="xp-button" data-src="mic">Mic/Line</button>
@@ -138,13 +140,8 @@
     <fieldset id="fs-midi"><legend>MIDI controller</legend>
       <div class="row"><b id="midistatus" class="grow">Not connected</b><button class="xp-button" id="midion">Connect</button></div>
       <div id="midilast" style="color:#666">Hit a pad, key or knob to see it here.</div>
-      <div class="row"><span class="l">Assign</span><select id="miditgt" class="grow"></select></div>
-      <div class="row"><button class="xp-button" id="midilearn">Learn</button><button class="xp-button" id="midireset">Reset all</button></div>
-      <div id="midimap"></div>
-      <div style="color:#666"><b>Defaults.</b> Keys, any octave: C kick, D snare, E hat, F flash, G glitch, A error, B new folder; black keys: dolphin, bubbles, invert, clone cursor, marquee. Harder hits are stronger.
-        Pads (channel 10): next layout, rotate, shuffle, focus, randomize, step content, tap tempo, looper record.
-        Knobs (CC 1–8): wallpaper hue, title hue, zoom, visualizer speed, glitch, CRT, bubbles, cursors.
-        To change one, pick a target, press Learn, then touch the control. The joystick (pitch bend) and note velocity are also Modulation sources: <b>bend</b> and <b>note</b>.</div>
+      <div class="row"><button class="xp-button" id="mpkopen" style="flex:1;height:28px"><b>🎹 Open MPK Mini Setup (J)</b></button></div>
+      <div style="color:#666">The setup window shows the controller. Click a pad, knob or key there to choose what it does. The joystick (pitch bend) and hit velocity are the Modulation sources <b>bend</b> and <b>note</b>.</div>
     </fieldset>
 
     <fieldset id="fs-presets"><legend>Presets</legend>
@@ -157,7 +154,7 @@
         <div><b>F</b> fullscreen</div><div><b>P</b> pop out</div><div><b>T</b> tap tempo</div>
         <div><b>Y</b> beat 1 now</div><div><b>1–8</b> layouts</div><div><b>L</b> next layout</div><div><b>[ ]</b> windows −/+</div>
         <div><b>R</b> randomize</div><div><b>Q W E</b> fake kick/snare/hat</div><div><b>Space</b> flash</div><div><b>B</b> blackout</div>
-        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>, .</b> prev/next track</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>H</b> hide panel / utilities</div><div><b>Z</b> record cursor loop</div><div><b>⇧Z</b> undo loop</div>
+        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>, .</b> prev/next track</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>S</b> controls in a second window</div><div><b>H</b> hide panel / utilities</div><div><b>J</b> MPK Mini setup</div><div><b>Z</b> record cursor loop</div><div><b>⇧Z</b> undo loop</div>
       </div>
     </fieldset>
   </div>
@@ -165,8 +162,6 @@
 
 <div id="dropzone">Drop videos or an audio file</div>
 <div id="media-pool" style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;overflow:hidden;pointer-events:none"></div>
-<input type="file" id="afile" accept="audio/*" hidden>
-<input type="file" id="vfile" accept="video/*" multiple hidden>
 
 <script src="tracks.js"></script>
 <script src="audio.js"></script>
