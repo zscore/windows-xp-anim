@@ -80,8 +80,8 @@ table.mx th.lamp { transition: background .05s; border-radius: 3px; }
 table.mx th.lamp.on { background: #ffd34d; color: #000; }
 table.md td:nth-child(2) select { width: 82px; }
 table.md td:nth-child(3) input { width: 100%; }
-#vids .vid { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
-#vids .vid span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#vids .vid, #looplayers .vid { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+#vids .vid span, #looplayers .vid span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .keys { columns: 2; column-gap: 12px; color: #444; line-height: 1.55; }
 .keys b { display: inline-block; min-width: 22px; color: #000; }
 .presets .xp-button { width: 40px; }
@@ -160,6 +160,7 @@ body.dragging #dropzone { display: grid; }
 #splash .trackpick { min-width: 0; width: 100%; }
 #ghosts { position: absolute; inset: 0; pointer-events: none; }
 .ghost { filter: drop-shadow(0 0 3px rgba(255,255,255,.9)); }
+#looplayers .vid select { max-width: 96px; }
 .xp-button.recording { color: #c00; font-weight: bold; }
 
 /* MPK Mini Setup */

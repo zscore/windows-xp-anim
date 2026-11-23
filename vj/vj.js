@@ -920,6 +920,12 @@ function buildPanel() {
   $('loopundo').addEventListener('click', undoLoop);
   $('loopclear').addEventListener('click', clearLoops);
   $('looplen').addEventListener('change', e => { S.loopBars = +e.target.value; save(); });
+  $('loopcur').innerHTML = loopCurOpts() + '<option value="random">Random (each layer)</option>';
+  $('loopcur').addEventListener('change', e => { S.loopCur = e.target.value; save(); });
+  $('looplayers').addEventListener('change', e => {
+    const c = e.target.dataset.lc; if (c == null) return;
+    setLoopCur(LOOP.layers[+c], e.target.value); syncLoopUI();
+  });
   $('looplayers').addEventListener('click', e => {
     const m = e.target.dataset.lm, x = e.target.dataset.lx;
     if (m != null) { const L = LOOP.layers[+m]; L.muted = !L.muted; if (L.muted && L.press) loopDispatch(L, { type: 'up', x: L.x, y: L.y, button: 0 }); syncLoopUI(); }
@@ -961,7 +967,7 @@ function syncUI() {
   $('layout').value = S.layout; $('barevery').value = S.barEvery;
   QA('#mx input').forEach(c => (c.checked = (S.matrix[c.dataset.t] || []).includes(c.dataset.a)));
   for (const k in MODS) { Q1(`[data-ms="${k}"]`).value = S.mods[k].src; Q1(`[data-ma="${k}"]`).value = S.mods[k].amt; }
-  $('looplen').value = S.loopBars;
+  $('looplen').value = S.loopBars; $('loopcur').value = S.loopCur = S.loopCur === 'random' || LOOP_CURS[S.loopCur] ? S.loopCur : 'arrow';
   $('ncur').value = S.cursors; $('ncurv').textContent = S.cursors;
   $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar; $('manualc').checked = S.manual; $('theme').value = S.theme; $('wall').value = S.wall; $('bubbles').value = S.bubbles; $('camfx').value = S.camFx;
   QA('[data-p]').forEach(b => b.classList.toggle('has', !!store.get('xpvj.p' + b.dataset.p)));
@@ -1107,6 +1113,22 @@ D.startmenu.addEventListener('click', e => {
 // beat clock (and follow tempo changes). Replays dispatch synthetic pointer/mouse events at the recorded
 // stage positions, so ghosts really drag, resize, click and double-click whatever is under them.
 const LOOP = { rec: null, layers: [], n: 0 };
+// Ghost cursor looks: [label, asset, width, height, hotspot x, hotspot y]. S.loopCur picks the look for new
+// layers ('random' draws one per layer); each layer's look can also be changed afterwards in its row.
+const LOOP_CURS = {
+  arrow: ['Arrow', 'cursor-arrow', 22, 30, 1.5, 1.5], hand: ['Hand', 'cursor-hand', 28, 31, 10, 1.5],
+  busy: ['Arrow + hourglass', 'cursor-busy', 32, 30, 1.5, 1.5], hourglass: ['Hourglass', 'cursor-hourglass', 24, 32, 12, 16],
+  ibeam: ['Text I-beam', 'cursor-ibeam', 12, 24, 6, 12], move: ['Move', 'cursor-move', 24, 24, 12, 12], no: ['Not allowed', 'cursor-no', 24, 24, 12, 12],
+  ew: ['Resize ↔', 'cursor-resize-ew', 24, 24, 12, 12], ns: ['Resize ↕', 'cursor-resize-ns', 24, 24, 12, 12],
+  nwse: ['Resize ⤡', 'cursor-resize-nwse', 24, 24, 12, 12], nesw: ['Resize ⤢', 'cursor-resize-nesw', 24, 24, 12, 12],
+};
+const loopCurOpts = sel => Object.entries(LOOP_CURS).map(([k, [n]]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${n}</option>`).join('');
+function setLoopCur(L, k) {
+  if (!LOOP_CURS[k]) k = 'arrow';
+  const [, asset, w, h, hx, hy] = LOOP_CURS[k];
+  L.cur = k; L.el.src = AS(asset);
+  Object.assign(L.el.style, { width: w * CS + 'px', height: h * CS + 'px', transformOrigin: `${hx * CS}px ${hy * CS}px` });
+}
 const loopPt = e => { const p = toStage(e); return { b: A.beatPos - LOOP.rec.origin, x: p.x, y: p.y }; };
 function toggleRec() { LOOP.rec ? stopRec() : startRec(); }
 function startRec() {
@@ -1122,9 +1144,9 @@ function stopRec() {
   const wrap = o => ({ ...o, b: ((o.b % len) + len) % len });
   const ev = r.ev.map(wrap).sort((a, b) => a.b - b.b), samples = r.samples.map(wrap).sort((a, b) => a.b - b.b);
   if (!samples.length) ev.forEach(e => e.x != null && samples.push({ b: e.b, x: e.x, y: e.y }));
-  const el = mk('img', 'cur ghost'); el.src = AS('cursor-arrow'); D.ghosts.append(el);
+  const el = mk('img', 'cur ghost'); D.ghosts.append(el);
   const L = { id: ++LOOP.n, origin: r.origin, len, ev, samples, el, muted: false, prev: ((A.beatPos - r.origin) % len + len) % len, press: null, downPt: null, click: 0, x: samples[0]?.x ?? 0, y: samples[0]?.y ?? 0 };
-  const p = SPR.arrow; Object.assign(el.style, { width: p.w * CS + 'px', height: p.h * CS + 'px', transformOrigin: `${p.hx * CS}px ${p.hy * CS}px` });
+  setLoopCur(L, S.loopCur === 'random' ? pick(Object.keys(LOOP_CURS)) : S.loopCur);
   LOOP.layers.push(L);
   status(`Looper: layer ${L.id}, ${len / 4} bar${len > 4 ? 's' : ''}, ${ev.length} actions.`);
   syncLoopUI();
@@ -1189,9 +1211,9 @@ function loopFrame(dt) {
       for (const e of due) loopDispatch(L, e);
     }
     L.click *= Math.exp(-dt * 14);
-    const sp = SPR.arrow;
+    const [, , , , hx, hy] = LOOP_CURS[L.cur];
     L.el.style.display = L.muted ? 'none' : '';
-    L.el.style.transform = `translate(${(L.x - sp.hx * CS).toFixed(1)}px,${(L.y - sp.hy * CS).toFixed(1)}px) scale(${(1 - L.click * 0.25).toFixed(3)})`;
+    L.el.style.transform = `translate(${(L.x - hx * CS).toFixed(1)}px,${(L.y - hy * CS).toFixed(1)}px) scale(${(1 - L.click * 0.25).toFixed(3)})`;
   }
   const st = $('looprecstate');
   if (st) st.textContent = r ? `● Recording… bar ${Math.floor((A.beatPos - r.origin) / 4) + 1}${S.loopBars ? ' / ' + S.loopBars : ''}, beat ${A.beatInBar() + 1}` : LOOP.layers.length ? `${LOOP.layers.length} layer(s) looping` : 'Idle';
@@ -1199,8 +1221,8 @@ function loopFrame(dt) {
 function syncLoopUI() {
   const b = $('looprec'); if (!b) return;
   b.textContent = LOOP.rec ? '■ Stop (Z)' : '● Record (Z)'; b.classList.toggle('recording', !!LOOP.rec);
-  $('looplayers').innerHTML = LOOP.layers.map((L, i) => `<div class="vid"><img src="${AS('cursor-arrow')}" width="12"><span>Loop ${L.id}: ${L.len / 4} bar${L.len > 4 ? 's' : ''}, ${L.ev.length} actions</span>
-    <button class="xp-button" data-lm="${i}">${L.muted ? 'Unmute' : 'Mute'}</button><button class="xp-button" data-lx="${i}">✕</button></div>`).join('');
+  $('looplayers').innerHTML = LOOP.layers.map((L, i) => `<div class="vid"><img src="${AS(LOOP_CURS[L.cur][1])}" width="12" height="16" style="object-fit:contain"><span>Loop ${L.id}: ${L.len / 4} bar${L.len > 4 ? 's' : ''}, ${L.ev.length} actions</span>
+    <select data-lc="${i}" title="Cursor for this layer">${loopCurOpts(L.cur)}</select><button class="xp-button" data-lm="${i}">${L.muted ? 'Unmute' : 'Mute'}</button><button class="xp-button" data-lx="${i}">✕</button></div>`).join('');
 }
 
 // ---------- MIDI controller (Web MIDI: pads, keys, knobs) ----------

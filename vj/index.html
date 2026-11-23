@@ -142,9 +142,10 @@
     <fieldset id="fs-loop"><legend>Cursor looper</legend>
       <div class="row"><button class="xp-button" id="looprec">● Record (Z)</button><button class="xp-button" id="loopundo" title="Shift+Z">Undo layer</button><button class="xp-button" id="loopclear">Clear all</button></div>
       <div class="row"><span class="l">Loop length</span><select id="looplen" class="grow"><option value="0">Auto (round up to bars)</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option></select></div>
+      <div class="row"><span class="l">Ghost cursor</span><select id="loopcur" class="grow" title="Cursor used by new loop layers. Each layer can be changed in the list below."></select></div>
       <div id="looprecstate" style="color:#a00"></div>
       <div id="looplayers"></div>
-      <div style="color:#666">Press Z, perform with your mouse (moves, clicks, drags, resizes, double-clicks, right-clicks) and trigger keys (Q W E D U X N G I C B Space), then Z again. A ghost cursor replays it in sync with the beat. Each recording stacks as a new layer.</div>
+      <div style="color:#666">Press Z, perform with your mouse (moves, clicks, drags, resizes, double-clicks, right-clicks) and trigger keys (Q W E D U X N G I C B Space), then Z again. A ghost cursor replays it in sync with the beat. Each recording stacks as a new layer; pick its cursor above, or change any layer's cursor in the list.</div>
     </fieldset>
 
     <fieldset id="fs-midi"><legend>MIDI controller</legend>
