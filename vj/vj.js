@@ -27,7 +27,7 @@ const Q1 = sel => QA(sel)[0];
 let host = D.view, outWin = null, stageScale = 1;
 
 // ---------- settings ----------
-const MOD_SRC = ['none', 'sub', 'bass', 'lowmid', 'mid', 'himid', 'high', 'level', 'kick', 'snare', 'hat', 'beat', 'lfo'];
+const MOD_SRC = ['none', 'sub', 'bass', 'lowmid', 'mid', 'himid', 'high', 'level', 'kick', 'snare', 'hat', 'beat', 'lfo', 'bend', 'note'];
 const MODS = {
   winPulse: ['Window pulse', 'bass', 0.5], camZoom: ['Camera zoom', 'sub', 0.3], camShake: ['Camera shake', 'kick', 0.2],
   wallHue: ['Wallpaper hue', 'mid', 0.35], wallBright: ['Wallpaper brightness', 'level', 0.5], titleHue: ['Title bar hue', 'himid', 0.3],
@@ -48,11 +48,12 @@ const defaults = () => ({
   contents: ['spectrum', 'milk', 'scope', 'fire', 'radial', 'plasma', 'stars', 'waterfall', 'mystify'],
   mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
   matrix: { kick: ['pulse', 'folder', 'shake'], snare: ['focus', 'click', 'glitch'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
-  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, ctlMode: 'panel', loopBars: 0, track: 1, autoNext: false,
+  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, ctlMode: 'panel', loopBars: 0, track: 1, autoNext: false, midi: { map: {} },
 });
 function merge(d, s) {
   const o = { ...d, ...s, mods: { ...d.mods }, matrix: { ...d.matrix, ...(s.matrix || {}) }, sens: { ...d.sens, ...(s.sens || {}) } };
   for (const k in d.mods) if (s.mods?.[k]) o.mods[k] = { ...d.mods[k], ...s.mods[k] };
+  o.midi = { map: { ...(s.midi?.map || {}) } };
   o.contents = d.contents.map((c, i) => (VIZ[s.contents?.[i]] ? s.contents[i] : c));
   return o;
 }
@@ -530,9 +531,13 @@ A.on('bar', () => { for (const m of media) m.cue = m.el.currentTime; if (++barN 
 
 // ---------- modulation ----------
 const M = {};
+const bias = {}; // MIDI knob offsets, added on top of the modulation matrix (not saved)
+let midiBend = 0, noteEnv = 0;
 function srcVal(s) {
   switch (s) {
     case 'none': return 0;
+    case 'bend': return Math.abs(midiBend);
+    case 'note': return noteEnv;
     case 'level': return A.level;
     case 'kick': case 'snare': case 'hat': return A.env[s];
     case 'beat': return (1 - A.beatFrac()) ** 3;
@@ -593,7 +598,8 @@ let last = performance.now(), statT = 0, clockT = 0;
 function frame() {
   const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
   A.update(dt);
-  for (const k in MODS) M[k] = srcVal(S.mods[k].src) * S.mods[k].amt;
+  noteEnv *= Math.exp(-dt * 5);
+  for (const k in MODS) M[k] = srcVal(S.mods[k].src) * S.mods[k].amt + (bias[k] || 0);
   const X = { dt, t: T, speed: 0.6 + M.vizSpeed * 1.6, stage: null };
   if (wins.some(w => w.content === 'mirror' && !w.min)) { buildComposite(); X.stage = comp; }
   const settleK = 1 - Math.exp(-dt * 11), q = (S.pixel ? 0.5 : 1) * Math.max(0.5, stageScale);
@@ -825,7 +831,7 @@ function buildPanel() {
   $('presets').addEventListener('click', e => {
     const i = e.target.dataset.p; if (!i) return;
     if (e.shiftKey) { store.set('xpvj.p' + i, S); status(`Saved preset ${i}`); }
-    else { const p = store.get('xpvj.p' + i); if (!p) { status(`Preset ${i} is empty. Shift+click to save.`); return; } S = merge(defaults(), p); applyAll(); status(`Loaded preset ${i}`); }
+    else { const p = store.get('xpvj.p' + i); if (!p) { status(`Preset ${i} is empty. Shift+click to save.`); return; } const midi = S.midi; S = merge(defaults(), p); S.midi = midi; applyAll(); status(`Loaded preset ${i}`); }
     syncUI();
   });
 }
@@ -919,6 +925,7 @@ const UTILS = {
   media: { title: 'Media Library', icon: 'icon-folder-pictures', desc: 'Videos, webcam, screen', fs: ['fs-media'], w: 360, h: 260 },
   trig: { title: 'Trigger Matrix', icon: 'icon-search', desc: 'Hits → actions', fs: ['fs-trig'], w: 360, h: 560 },
   mods: { title: 'Modulation', icon: 'icon-network', desc: 'Bands → parameters', fs: ['fs-mods'], w: 360, h: 430 },
+  midi: { title: 'MIDI Controller', icon: 'icon-drive', desc: 'Pads, keys, knobs', fs: ['fs-midi'], w: 370, h: 400 },
   loop: { title: 'Cursor Looper', icon: 'icon-restart', desc: 'Record & loop your mouse', fs: ['fs-loop'], w: 360, h: 320 },
   presets: { title: 'Presets', icon: 'icon-cd', desc: 'Save and recall', fs: ['fs-presets'], w: 330, h: 150 },
   help: { title: 'Keyboard Help', icon: 'icon-question', desc: 'Shortcuts', fs: ['fs-keys'], w: 360, h: 290 },
@@ -1024,6 +1031,7 @@ for (const [type, kind] of [['pointermove', 'move'], ['pointerdown', 'down'], ['
 function loopDispatch(L, ev) {
   const doc = D.stage.ownerDocument, win = doc.defaultView, sr = D.stage.getBoundingClientRect();
   const cx = sr.left + ev.x * stageScale, cy = sr.top + ev.y * stageScale;
+  if (ev.type === 'midi') { MT[ev.id]?.trig(ev.s); return; }
   if (ev.type === 'key') { onKey({ key: ev.key, target: null, shiftKey: false, isTrusted: false, preventDefault() {} }); return; }
   const under = doc.elementFromPoint(cx, cy), inStage = under && D.stage.contains(under);
   const tgt = (ev.type === 'up' || ev.type === 'move') ? L.press : inStage ? under : null;
@@ -1078,9 +1086,93 @@ function syncLoopUI() {
     <button class="xp-button" data-lm="${i}">${L.muted ? 'Unmute' : 'Mute'}</button><button class="xp-button" data-lx="${i}">✕</button></div>`).join('');
 }
 
+// ---------- MIDI controller (Web MIDI: pads, keys, knobs) ----------
+// Every message resolves to one target: a learned binding if there is one, else the default map.
+// Trigger targets fire on note-on (velocity → strength); knob targets follow a CC value 0..1.
+const MIDI = window.MidiIn, MT = {};
+for (const [a, label] of Object.entries(ACTS)) MT['act:' + a] = { label, trig: s => ACT[a](s), rec: true };
+for (const k of ['kick', 'snare', 'hat']) MT['hit:' + k] = { label: `Fake ${k} (fires its trigger row)`, trig: s => A.trigger(k, s), rec: true };
+Object.assign(MT, {
+  black: { label: 'Blackout', trig: () => D.stage.classList.toggle('blackout'), rec: true },
+  random: { label: 'Randomize contents', trig: () => randomize() },
+  tap: { label: 'Tap tempo', trig: () => { A.tap(); S.autoBpm = false; syncUI(); } },
+  resync: { label: 'Beat 1 now', trig: () => A.resync() },
+  rec: { label: 'Looper record / stop', trig: () => toggleRec() },
+  undo: { label: 'Looper undo layer', trig: () => undoLoop() },
+  next: { label: 'Next track', trig: () => stepTrack(1) },
+  prev: { label: 'Previous track', trig: () => stepTrack(-1) },
+  manual: { label: 'Manual mouse on/off', trig: () => setManual(!S.manual) },
+  aero: { label: 'Aero theme on/off', trig: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); } },
+});
+for (const [k, [label]] of Object.entries(MODS)) MT['bias:' + k] = { label, knob: v => (bias[k] = v) };
+Object.assign(MT, {
+  gain: { label: 'Input gain', knob: v => { S.gain = Math.round(v * 80) / 20; A.setGain(S.gain); $('gain').value = S.gain; $('gainv').textContent = S.gain.toFixed(2); save(); } },
+  bubbles: { label: 'Ambient bubbles', knob: v => { S.bubbles = v; $('bubbles').value = v; save(); } },
+  cursors: { label: 'Cursor count', knob: v => { const n = Math.round(v * 24); if (n !== S.cursors) { setCursorCount(n); $('ncur').value = n; $('ncurv').textContent = n; save(); } } },
+  nwin: { label: 'Window count', knob: v => { const n = 1 + Math.round(v * 8); if (n !== S.nWin) setNWin(n); } },
+});
+// Defaults. Keys: pitch class → hit/effect, in any octave. Channel-10 notes (drum pads): scene changes, pad 1–8
+// from note 36 or 44 up. CC 1–8 (the MPK mini's knobs): parameter offsets.
+const KEY_DEF = ['hit:kick', 'act:dolphin', 'hit:snare', 'act:bubbles', 'hit:hat', 'act:flash', 'act:invert', 'act:glitch', 'act:clone', 'act:error', 'act:marquee', 'act:folder'];
+const PAD_DEF = ['act:layout', 'act:rotate', 'act:shuffle', 'act:focus', 'random', 'act:step', 'tap', 'rec'];
+const CC_DEF = { 1: 'bias:wallHue', 2: 'bias:titleHue', 3: 'bias:camZoom', 4: 'bias:vizSpeed', 5: 'bias:vizGlitch', 6: 'bias:crt', 7: 'bubbles', 8: 'cursors' };
+let midiBy = {}, midiLearn = false;
+const ccPrev = {};
+const ctlName = key => { const [, kind, ch, num] = key.match(/^(.)(\d+):(\d+)$/); return `ch${ch} ${kind === 'n' ? 'note' : 'CC'} ${num}`; };
+function midiIndex() {
+  midiBy = {};
+  for (const [id, key] of Object.entries(S.midi.map)) { if (MT[id]) midiBy[key] = id; else delete S.midi.map[id]; }
+}
+function midiTarget(kind, ch, num) {
+  const id = midiBy[`${kind}${ch}:${num}`]; if (id) return id;
+  if (kind === 'n') return ch === 10 ? PAD_DEF[(((num - 36) % 8) + 8) % 8] : KEY_DEF[num % 12];
+  return CC_DEF[num];
+}
+function midiIn(kind, ch, num, v) {
+  const key = `${kind}${ch}:${num}`;
+  if (midiLearn) {
+    if (v === 0) return; // a pad release must not grab the binding
+    const id = $('miditgt').value;
+    for (const k in S.midi.map) if (S.midi.map[k] === key) delete S.midi.map[k];
+    S.midi.map[id] = key; midiLearn = false; midiIndex(); save(); syncMidiUI();
+    $('midilast').textContent = `Assigned ${ctlName(key)} → ${MT[id].label}`;
+    return;
+  }
+  const id = midiTarget(kind, ch, num), t = MT[id];
+  const rising = kind === 'n' ? v > 0 : v > 0 && !(ccPrev[key] > 0);
+  if (kind === 'c') ccPrev[key] = v;
+  if (t?.knob) t.knob(v);
+  else if (t && rising) {
+    const s = 0.3 + 0.7 * v; t.trig(s);
+    if (t.rec && LOOP.rec) LOOP.rec.ev.push({ b: A.beatPos - LOOP.rec.origin, type: 'midi', id, s });
+  }
+  if (v > 0 || kind === 'c') $('midilast').textContent = `${ctlName(key)} = ${Math.round(v * 127)} → ${t ? t.label : 'nothing assigned'}`;
+}
+function syncMidiUI() {
+  const st = $('midistatus'); if (!st) return;
+  st.textContent = MIDI.error ? '⚠ ' + MIDI.error : !MIDI.ok ? 'Not connected' : MIDI.names.length ? 'Connected: ' + MIDI.names.join(', ') : 'No MIDI devices found. Plug one in.';
+  const b = $('midilearn'); b.textContent = midiLearn ? 'Now touch a pad, key or knob… (cancel)' : 'Learn'; b.classList.toggle('recording', midiLearn);
+  $('midimap').innerHTML = Object.entries(S.midi.map).map(([id, key]) => `<div class="vid"><span>${ctlName(key)} → ${esc(MT[id].label)}</span><button class="xp-button" data-mx="${esc(id)}">✕</button></div>`).join('');
+}
+function initMidi() {
+  const opts = f => Object.entries(MT).filter(([, t]) => f(t)).map(([id, t]) => `<option value="${id}">${esc(t.label)}</option>`).join('');
+  $('miditgt').innerHTML = `<optgroup label="Triggers (pads, keys)">${opts(t => t.trig)}</optgroup><optgroup label="Knobs">${opts(t => t.knob)}</optgroup>`;
+  $('midion').addEventListener('click', () => MIDI.start());
+  $('midilearn').addEventListener('click', () => { midiLearn = !midiLearn; syncMidiUI(); });
+  $('midireset').addEventListener('click', () => { S.midi.map = {}; midiLearn = false; midiIndex(); save(); syncMidiUI(); });
+  $('midimap').addEventListener('click', e => { const id = e.target.dataset.mx; if (!id) return; delete S.midi.map[id]; midiIndex(); save(); syncMidiUI(); });
+  MIDI.on('note', (ch, num, v) => { noteEnv = Math.max(noteEnv, v); midiIn('n', ch, num, v); });
+  MIDI.on('noteoff', (ch, num) => midiIn('n', ch, num, 0));
+  MIDI.on('cc', (ch, num, v) => midiIn('c', ch, num, v));
+  MIDI.on('bend', (ch, v) => (midiBend = v));
+  MIDI.on('ports', syncMidiUI);
+  midiIndex(); syncMidiUI(); MIDI.start();
+}
+
 // ---------- boot ----------
 if (location.protocol === 'file:') D.filewarn.hidden = false;
 buildPanel();
+initMidi();
 AERO.init(D.aerobg, D.aerofx);
 loadCursors();
 D.tasks.addEventListener('click', e => {
@@ -1101,5 +1193,5 @@ syncMediaUI();
 if (S.ctlMode === 'desktop') setCtlMode('desktop');
 fit();
 requestAnimationFrame(frame);
-window.XPVJ = { A, S, wins, curs, fire, ACT }; // console access for tinkering
+window.XPVJ = { A, S, wins, curs, fire, ACT, MIDI, midiIn }; // console access for tinkering
 })();

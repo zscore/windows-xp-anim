@@ -78,8 +78,8 @@ table.mx th.lamp { transition: background .05s; border-radius: 3px; }
 table.mx th.lamp.on { background: #ffd34d; color: #000; }
 table.md td:nth-child(2) select { width: 82px; }
 table.md td:nth-child(3) input { width: 100%; }
-#vids .vid { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
-#vids .vid span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#vids .vid, #midimap .vid { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+#vids .vid span, #midimap .vid span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .keys { columns: 2; column-gap: 12px; color: #444; line-height: 1.55; }
 .keys b { display: inline-block; min-width: 22px; color: #000; }
 .presets .xp-button { width: 40px; }

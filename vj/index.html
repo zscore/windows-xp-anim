@@ -135,6 +135,18 @@
       <div style="color:#666">Press Z, perform with your mouse (moves, clicks, drags, resizes, double-clicks, right-clicks) and trigger keys (Q W E D U X N G I C B Space), then Z again. A ghost cursor replays it in sync with the beat. Each recording stacks as a new layer.</div>
     </fieldset>
 
+    <fieldset id="fs-midi"><legend>MIDI controller</legend>
+      <div class="row"><b id="midistatus" class="grow">Not connected</b><button class="xp-button" id="midion">Connect</button></div>
+      <div id="midilast" style="color:#666">Hit a pad, key or knob to see it here.</div>
+      <div class="row"><span class="l">Assign</span><select id="miditgt" class="grow"></select></div>
+      <div class="row"><button class="xp-button" id="midilearn">Learn</button><button class="xp-button" id="midireset">Reset all</button></div>
+      <div id="midimap"></div>
+      <div style="color:#666"><b>Defaults.</b> Keys, any octave: C kick, D snare, E hat, F flash, G glitch, A error, B new folder; black keys: dolphin, bubbles, invert, clone cursor, marquee. Harder hits are stronger.
+        Pads (channel 10): next layout, rotate, shuffle, focus, randomize, step content, tap tempo, looper record.
+        Knobs (CC 1–8): wallpaper hue, title hue, zoom, visualizer speed, glitch, CRT, bubbles, cursors.
+        To change one, pick a target, press Learn, then touch the control. The joystick (pitch bend) and note velocity are also Modulation sources: <b>bend</b> and <b>note</b>.</div>
+    </fieldset>
+
     <fieldset id="fs-presets"><legend>Presets</legend>
       <div class="row presets" id="presets"></div>
       <div style="color:#666">Click to load, Shift+click to save.</div>
@@ -158,6 +170,7 @@
 
 <script src="tracks.js"></script>
 <script src="audio.js"></script>
+<script src="midi.js"></script>
 <script src="viz.js"></script>
 <script src="aero.js"></script>
 <script src="vj.js"></script>
