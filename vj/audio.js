@@ -1,5 +1,6 @@
 // XP VJ — live audio analysis.
-// Inputs: audio file / demo track (monitored), mic or line-in, or a shared browser tab (analysed only).
+// Inputs: audio file / demo track (monitored), mic or line-in, or a shared browser tab (analysed only, unless fx.monitor).
+// What you hear passes through the conference-call effects (echo, phone line, crunch, dropouts, jitter, howl).
 // Every frame update(dt) produces:
 //   bands     sub/bass/lowmid/mid/himid/high, 0..1, auto-gained per band with attack/release smoothing
 //   level     overall loudness 0..1
@@ -39,10 +40,73 @@ window.AudioEngine = (() => {
       E.gainNode = E.ctx.createGain(); E.gainNode.connect(E.an);
       const n = E.an.frequencyBinCount;
       E.freq = new Uint8Array(n); E.prev = new Uint8Array(n); E.spec = new Float32Array(n); E.wave = new Float32Array(E.an.fftSize);
+      buildFx();
     }
     if (E.ctx.state === 'suspended') E.ctx.resume();
     return E.ctx;
   }
+  // ---------- output effects: what a conference call does to sound ----------
+  // Only what you hear goes through here; the analyser keeps listening to the clean input, so beat
+  // detection is not thrown off by echoes and dropouts.
+  //   in ─ bypass ───────────────────────────────────────────────┐
+  //   in ─ send ─ hp ─ lp ─ crush ─ warp ─ drop ─┬───────── lim ─ out ─ speakers
+  //                                              ├ echo loop ┘ (delay ─ tone ─ fb)
+  //                                              └ howl loop ┘ (delay ─ narrow band ─ saturate ─ fb)
+  E.fx = { on: false, monitor: false, vol: 1, echo: 0, time: 0.28, fb: 0.45, phone: 0, crush: 0, drop: 0, jitter: 0, howl: 0 };
+  let F = null, nextDrop = 0, nextJit = 0, crushN = 0;
+  function buildFx() {
+    const c = E.ctx, g = v => { const n = c.createGain(); n.gain.value = v; return n; };
+    const bq = (type, f, q) => { const n = c.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
+    const chain = (...ns) => ns.reduce((a, b) => (a.connect(b), b));
+    F = { in: g(1), live: g(0), bypass: g(1), send: g(0), hp: bq('highpass', 20, 0.7), lp: bq('lowpass', 20000, 0.7),
+      crush: c.createWaveShaper(), warp: c.createDelay(0.5), drop: g(1),
+      echoSend: g(0), delay: c.createDelay(2), tone: bq('bandpass', 1400, 0.5), fb: g(0),
+      howlIn: g(0), hDelay: c.createDelay(0.1), hBand: bq('bandpass', 2300, 14), hSat: c.createWaveShaper(), hFb: g(0), howlOut: g(0.35),
+      lim: c.createDynamicsCompressor(), out: g(1) };
+    F.warp.delayTime.value = 0; F.hDelay.delayTime.value = 0.013;
+    const sat = new Float32Array(1025); for (let i = 0; i < 1025; i++) sat[i] = Math.tanh(i / 512 - 1);
+    F.hSat.curve = sat; // unity gain for quiet sound, so the howl loop takes off when its feedback goes past 1, and stays bounded
+    Object.assign(F.lim.threshold, { value: -8 }); F.lim.ratio.value = 20; F.lim.attack.value = 0.003; F.lim.release.value = 0.15;
+    F.live.connect(F.in);
+    chain(F.in, F.bypass, F.out, c.destination);
+    chain(F.in, F.send, F.hp, F.lp, F.crush, F.warp, F.drop, F.lim, F.out);
+    chain(F.drop, F.echoSend, F.delay, F.tone, F.lim); chain(F.tone, F.fb, F.delay); // each repeat comes back tinnier
+    chain(F.drop, F.howlIn, F.hDelay, F.hBand, F.hSat, F.howlOut, F.lim); chain(F.hSat, F.hFb, F.hDelay);
+    applyFx();
+  }
+  function applyFx() {
+    if (!F) return;
+    const x = E.fx, t = E.ctx.currentTime, set = (p, v, tc = 0.03) => p.setTargetAtTime(v, t, tc);
+    set(F.live.gain, x.monitor ? 1 : 0); set(F.out.gain, x.vol);
+    set(F.bypass.gain, x.on ? 0 : 1); set(F.send.gain, x.on ? 1 : 0);
+    set(F.hp.frequency, 20 * 20 ** x.phone); set(F.lp.frequency, 20000 * 0.15 ** x.phone); // → 400 Hz – 3 kHz, a phone line
+    set(F.echoSend.gain, x.echo); set(F.delay.delayTime, x.time, 0.12); set(F.fb.gain, Math.min(0.95, x.fb));
+    set(F.howlIn.gain, x.on && x.howl > 0 ? 0.35 : 0); set(F.hFb.gain, x.on ? x.howl * 1.2 : 0);
+    const n = x.crush > 0 ? Math.round(3 * (128 / 3) ** (1 - x.crush)) : 0; // quantisation steps per half wave: 128 … 3
+    if (n !== crushN) {
+      crushN = n;
+      if (!n) F.crush.curve = null;
+      else { const cv = new Float32Array(4097); for (let i = 0; i < 4097; i++) cv[i] = Math.round((i / 2048 - 1) * n) / n; F.crush.curve = cv; }
+    }
+    if (!x.drop || !x.on) set(F.drop.gain, 1, 0.005);
+    if (!x.jitter || !x.on) set(F.warp.delayTime, 0, 0.05);
+  }
+  // Dropouts and jitter are random events, scheduled from the frame loop.
+  function fxTick() {
+    if (!F || !E.fx.on) return;
+    const x = E.fx, t = E.ctx.currentTime;
+    if (x.drop > 0 && t > nextDrop) {
+      const len = 0.03 + Math.random() * (0.05 + 0.3 * x.drop);
+      F.drop.gain.setTargetAtTime(0, t, 0.003); F.drop.gain.setTargetAtTime(1, t + len, 0.003);
+      nextDrop = t + len + (0.08 + Math.random() * 1.6) * (1.15 - x.drop);
+    }
+    if (x.jitter > 0 && t > nextJit) { // the delay line slides around like a struggling jitter buffer: pitch warbles
+      F.warp.delayTime.setTargetAtTime(0.07 + (Math.random() * 2 - 1) * 0.06 * x.jitter, t, 0.04 + Math.random() * 0.1);
+      nextJit = t + 0.1 + Math.random() * 0.5;
+    }
+  }
+  E.setFx = fx => { Object.assign(E.fx, fx); applyFx(); };
+
   function detach() {
     if (E.inNode) { try { E.inNode.disconnect(); } catch {} E.inNode = null; }
     if (E.stream) { E.stream.getTracks().forEach(t => t.stop()); E.stream = null; }
@@ -57,7 +121,7 @@ window.AudioEngine = (() => {
       E.elNode = E.ctx.createMediaElementSource(E.el);
     }
     E.el.src = typeof src === 'string' ? src : URL.createObjectURL(src);
-    E.elNode.connect(E.gainNode); E.elNode.connect(E.ctx.destination); // analysed + monitored
+    E.elNode.connect(E.gainNode); E.elNode.connect(F.in); // analysed + monitored (through the effects)
     E.inNode = E.elNode;
     E.srcName = name || (typeof src === 'string' ? src.split('/').pop() : src.name); E.srcKind = 'file';
     await E.el.play();
@@ -66,7 +130,7 @@ window.AudioEngine = (() => {
     ensure(); detach();
     E.stream = await navigator.mediaDevices.getUserMedia({ audio: {
       deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    E.inNode = E.ctx.createMediaStreamSource(E.stream); E.inNode.connect(E.gainNode); // not monitored: avoids feedback
+    E.inNode = E.ctx.createMediaStreamSource(E.stream); E.inNode.connect(E.gainNode); E.inNode.connect(F.live); // only heard if fx.monitor is on: avoids feedback
     E.srcName = E.stream.getAudioTracks()[0]?.label || 'Microphone'; E.srcKind = 'mic';
   };
   E.useTab = async (nav = navigator) => {
@@ -74,7 +138,7 @@ window.AudioEngine = (() => {
     const s = await nav.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     if (!s.getAudioTracks().length) { s.getTracks().forEach(t => t.stop()); throw new Error('No audio was shared. Pick a tab and tick "Share tab audio".'); }
     s.getVideoTracks().forEach(t => t.stop());
-    E.stream = s; E.inNode = E.ctx.createMediaStreamSource(s); E.inNode.connect(E.gainNode);
+    E.stream = s; E.inNode = E.ctx.createMediaStreamSource(s); E.inNode.connect(E.gainNode); E.inNode.connect(F.live);
     E.srcName = 'Shared tab audio'; E.srcKind = 'tab';
   };
   E.devices = async () => {
@@ -142,7 +206,7 @@ window.AudioEngine = (() => {
   E.resync = () => { E.beatPos = (Math.floor(E.beatPos / 4) + 1) * 4 - 1e-6; }; // "now is beat 1"
 
   E.update = dt => {
-    E.t += dt;
+    E.t += dt; fxTick();
     if (E.an && E.inNode) {
       [E.prev, E.freq] = [E.freq, E.prev];
       E.an.getByteFrequencyData(E.freq); E.an.getFloatTimeDomainData(E.wave);

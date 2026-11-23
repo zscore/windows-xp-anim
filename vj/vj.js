@@ -48,6 +48,19 @@ const ACTS = {
   clone: 'Clone cursor', hourglass: 'Hourglass flip', marquee: 'Marquee select', shake: 'Shake', glitch: 'Glitch', stutter: 'Video stutter',
   dolphin: 'Dolphin leap', bubbles: 'Bubble burst',
 };
+// Audio effects: [label, min, max]. The values live in S.fx and are applied by AudioEngine.setFx.
+const FXP = {
+  echo: ['Echo', 0, 1], time: ['Echo delay', 0.03, 1], fb: ['Echo repeats', 0, 0.95], phone: ['Phone line', 0, 1], crush: ['Codec crunch', 0, 1],
+  drop: ['Dropouts', 0, 1], jitter: ['Jitter warble', 0, 1], howl: ['Feedback howl', 0, 1], vol: ['Output volume', 0, 1.5],
+};
+const FX_CLEAR = { echo: 0, time: 0.28, fb: 0.45, phone: 0, crush: 0, drop: 0, jitter: 0, howl: 0 };
+const FXPRE = {
+  off: ['Off', { on: false }],
+  speaker: ['Speakerphone', { echo: 0.55, time: 0.24, fb: 0.5, phone: 0.5 }],
+  far: ['Far-end echo', { echo: 0.7, time: 0.46, fb: 0.65, phone: 0.8, crush: 0.2 }],
+  room: ['Two laptops, one room', { echo: 0.75, time: 0.11, fb: 0.75, phone: 0.35, howl: 0.8 }],
+  wifi: ['Bad Wi-Fi', { phone: 0.6, crush: 0.55, drop: 0.55, jitter: 0.7 }],
+};
 const TRIGS = [['kick', 'Kick'], ['snare', 'Snr'], ['hat', 'Hat'], ['beat', 'Beat'], ['bar', 'Bar']];
 const LAYOUTS = ['grid', 'hero', 'cascade', 'nested', 'ring', 'strip', 'scatter', 'diagonal'];
 const defaults = () => ({
@@ -55,12 +68,14 @@ const defaults = () => ({
   contents: ['spectrum', 'milk', 'scope', 'fire', 'radial', 'plasma', 'stars', 'waterfall', 'mystify'],
   mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
   matrix: { kick: ['pulse', 'folder'], snare: ['focus', 'click'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
-  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, ctlMode: 'desktop', loopBars: 0, track: 1, autoNext: false, midi: { src: {}, assign: {} },
+  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, camFx: 'none', ctlMode: 'desktop', loopBars: 0, track: 1, autoNext: false, midi: { src: {}, assign: {} },
+  fx: { on: false, monitor: false, vol: 1, ...FX_CLEAR },
 });
 function merge(d, s) {
   const o = { ...d, ...s, mods: { ...d.mods }, matrix: { ...d.matrix, ...(s.matrix || {}) }, sens: { ...d.sens, ...(s.sens || {}) } };
   for (const k in d.mods) if (s.mods?.[k]) o.mods[k] = { ...d.mods[k], ...s.mods[k] };
   o.midi = { src: { ...(s.midi?.src || {}) }, assign: { ...(s.midi?.assign || {}) } };
+  o.fx = { ...d.fx, ...(s.fx || {}) };
   o.contents = d.contents.map((c, i) => (VIZ[s.contents?.[i]] ? s.contents[i] : c));
   return o;
 }
@@ -555,6 +570,7 @@ A.on('bar', () => { for (const m of media) m.cue = m.el.currentTime; if (++barN 
 
 // ---------- modulation ----------
 const M = {};
+const knobSeen = {}; // last value each absolute MIDI knob sent
 const bias = {}; // MIDI knob offsets, added on top of the modulation matrix (not saved)
 let midiBend = 0, noteEnv = 0;
 function srcVal(s) {
@@ -581,13 +597,15 @@ function noSignal(g, w, h, text) {
   g.fillStyle = '#0000aa'; g.fillRect(w / 2 - tw / 2, h * 0.35 - fs, tw, fs * 2);
   g.fillStyle = '#fff'; g.fillText(text, w / 2, h * 0.35);
 }
-function drawMedia(w, g, cw, ch) {
+function drawMedia(w, g, cw, ch, X) {
   const m = mediaOf(w.content), v = m && m.el;
   if (!v || v.readyState < 2 || !v.videoWidth) { noSignal(g, cw, ch, m ? 'Loading…' : 'Drop a video here'); return; }
   const z = 1 + M.vidZoom * 0.3, vr = v.videoWidth / v.videoHeight, cr = cw / ch;
   let sw, sh;
   if (vr > cr) { sh = v.videoHeight / z; sw = sh * cr; } else { sw = v.videoWidth / z; sh = sw / cr; }
-  g.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, cw, ch);
+  const sx = (v.videoWidth - sw) / 2, sy = (v.videoHeight - sh) / 2;
+  if (m.key === 'webcam' && S.camFx !== 'none' && AERO.CAM_FX[S.camFx]) AERO.camFx(S.camFx, w.st, g, v, [sx, sy, sw, sh], cw, ch, A, X);
+  else g.drawImage(v, sx, sy, sw, sh, 0, 0, cw, ch);
 }
 function glitchFx(g, w, h, gl) {
   for (let i = 0, n = 2 + Math.floor(gl * 8); i < n; i++) {
@@ -650,7 +668,7 @@ function frame() {
       VIZ[w.content]?.init?.(w.st, tw, th, w.g);
     }
     const g = w.g, cw = w.cv.width, ch = w.cv.height, isViz = !!VIZ[w.content];
-    if (isViz) VIZ[w.content].draw(w.st, g, cw, ch, A, X); else drawMedia(w, g, cw, ch);
+    if (isViz) VIZ[w.content].draw(w.st, g, cw, ch, A, X); else drawMedia(w, g, cw, ch, X);
     const gl = Math.max(w.glitch, M.vizGlitch * 0.6);
     if (gl > 0.04) glitchFx(g, cw, ch, gl);
     const filt = isViz ? '' : `brightness(${(1 + M.vidBright * 0.9).toFixed(2)}) saturate(${(1 + M.vidSat * 1.5).toFixed(2)}) hue-rotate(${Math.round(M.vidHue * 360)}deg)`;
@@ -777,6 +795,17 @@ function stepTrack(d) {
 }
 function syncTracks() { QA('.trackpick').forEach(sel => (sel.value = S.track)); }
 A.onEnded = () => { if (S.autoNext && A.srcKind === 'file' && A.srcName.includes('glaciære')) playTrack(S.track + 1); };
+// ---------- audio effects ----------
+function setFx(patch) { Object.assign(S.fx, patch); A.setFx(S.fx); syncFx(); save(); }
+function fxPreset(k) { setFx(k === 'off' ? { on: false } : { ...FX_CLEAR, on: true, ...FXPRE[k][1] }); }
+function syncFx() {
+  const el = $('fs-fx'); if (!el) return;
+  el.querySelectorAll('[data-fx]').forEach(r => {
+    const k = r.dataset.fx, v = S.fx[k]; r.value = v;
+    el.querySelector(`[data-fxv="${k}"]`).textContent = k !== 'time' ? Math.round(v * 100) + '%' : v < 1 ? Math.round(v * 1000) + 'ms' : '1s';
+  });
+  $('fxon').checked = S.fx.on; $('fxmon').checked = S.fx.monitor;
+}
 async function refreshDevices() {
   const sel = $('dev'), cur = sel.value, ds = await A.devices();
   sel.innerHTML = '<option value="">Default input</option>' + ds.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Input ' + (i + 1))}</option>`).join('');
@@ -814,6 +843,7 @@ function buildPanel() {
   $('mx').innerHTML = `<tr><th></th>${TRIGS.map(([k, l]) => `<th class="lamp" data-lamp="${k}">${l}</th>`).join('')}</tr>` +
     Object.entries(ACTS).map(([a, label]) => `<tr><td>${label}</td>${TRIGS.map(([k]) => `<td><input type="checkbox" data-t="${k}" data-a="${a}"></td>`).join('')}</tr>`).join('');
   $('mods').innerHTML = Object.entries(MODS).map(([k, [label]]) => `<tr><td>${label}</td><td><select data-ms="${k}">${MOD_SRC.map(s => `<option>${s}</option>`).join('')}</select></td><td><input type="range" data-ma="${k}" min="0" max="1.5" step="0.05"></td></tr>`).join('');
+  $('camfx').innerHTML = Object.entries(AERO.CAM_FX).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
   $('presets').innerHTML = [1, 2, 3, 4, 5, 6].map(i => `<button class="xp-button" data-p="${i}">${i}</button>`).join('');
 
   document.querySelectorAll('[data-src]').forEach(b => b.addEventListener('click', () => startSource(b.dataset.src)));
@@ -830,6 +860,13 @@ function buildPanel() {
   $('dev').addEventListener('change', () => { if (A.srcKind === 'mic') startSource('mic'); });
   $('gain').addEventListener('input', e => { S.gain = +e.target.value; A.setGain(S.gain); syncUI(); save(); });
   document.querySelectorAll('[data-sens]').forEach(r => r.addEventListener('input', () => { S.sens[r.dataset.sens] = +r.value; A.sens[r.dataset.sens] = +r.value; save(); }));
+  $('fxpre').innerHTML = Object.entries(FXPRE).map(([k, [label]]) => `<button class="xp-button" data-fxp="${k}">${label}</button>`).join('');
+  $('fxrows').innerHTML = Object.entries(FXP).map(([k, [label, min, max]]) => `<div class="row"><span class="l">${label}</span><input type="range" data-fx="${k}" min="${min}" max="${max}" step="0.01"><span class="v" data-fxv="${k}"></span></div>`).join('');
+  // Moving an effect slider switches the effects on (the volume slider works either way).
+  $('fs-fx').addEventListener('input', e => { const k = e.target.dataset.fx; if (k) setFx({ [k]: +e.target.value, on: k === 'vol' ? S.fx.on : true }); });
+  $('fs-fx').addEventListener('click', e => { const k = e.target.dataset.fxp; if (k) fxPreset(k); });
+  $('fxon').addEventListener('change', e => setFx({ on: e.target.checked }));
+  $('fxmon').addEventListener('change', e => setFx({ monitor: e.target.checked }));
   $('tap').addEventListener('click', () => { A.tap(); S.autoBpm = false; syncUI(); });
   $('resync').addEventListener('click', () => A.resync());
   $('autobpm').addEventListener('change', e => { S.autoBpm = A.autoBpm = e.target.checked; save(); });
@@ -857,6 +894,8 @@ function buildPanel() {
   $('bubbles').addEventListener('input', e => { S.bubbles = +e.target.value; save(); });
   $('dolphinbtn').addEventListener('click', () => ACT.dolphin(1));
   $('burstbtn').addEventListener('click', () => ACT.bubbles(1));
+  $('stopbub').addEventListener('click', stopBubbles);
+  $('camfx').addEventListener('change', e => setCamFx(e.target.value));
   $('aeropreset').addEventListener('click', goAero);
   $('todesk').addEventListener('click', () => setCtlMode('desktop'));
   $('toctl').addEventListener('click', openCtlWin);
@@ -900,14 +939,14 @@ function syncMediaUI() {
 function syncUI() {
   $('gain').value = S.gain; $('gainv').textContent = S.gain.toFixed(2);
   QA('[data-sens]').forEach(r => (r.value = S.sens[r.dataset.sens]));
-  $('autobpm').checked = A.autoBpm; $('autonext').checked = S.autoNext; syncTracks();
+  $('autobpm').checked = A.autoBpm; $('autonext').checked = S.autoNext; syncTracks(); syncFx();
   $('nwin').value = S.nWin; $('nwinv').textContent = S.nWin;
   $('layout').value = S.layout; $('barevery').value = S.barEvery;
   QA('#mx input').forEach(c => (c.checked = (S.matrix[c.dataset.t] || []).includes(c.dataset.a)));
   for (const k in MODS) { Q1(`[data-ms="${k}"]`).value = S.mods[k].src; Q1(`[data-ma="${k}"]`).value = S.mods[k].amt; }
   $('looplen').value = S.loopBars;
   $('ncur').value = S.cursors; $('ncurv').textContent = S.cursors;
-  $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar; $('manualc').checked = S.manual; $('theme').value = S.theme; $('wall').value = S.wall; $('bubbles').value = S.bubbles;
+  $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar; $('manualc').checked = S.manual; $('theme').value = S.theme; $('wall').value = S.wall; $('bubbles').value = S.bubbles; $('camfx').value = S.camFx;
   QA('[data-p]').forEach(b => b.classList.toggle('has', !!store.get('xpvj.p' + b.dataset.p)));
 }
 function applyScene() {
@@ -916,11 +955,24 @@ function applyScene() {
   relayout();
 }
 function applyAll() {
-  A.sens = { ...S.sens }; A.autoBpm = S.autoBpm; A.setGain(S.gain);
+  A.sens = { ...S.sens }; A.autoBpm = S.autoBpm; A.setGain(S.gain); A.setFx(S.fx);
   setNWin(S.nWin);
   wins.forEach((w, i) => { const k = S.contents[i]; if (k && k !== w.content && (VIZ[k] || mediaOf(k))) setContent(w, k); });
   setCursorCount(S.cursors); applyScene(); syncUI();
 }
+// Everything that makes bubbles, switched off at once: the ambient slider, "Bubble burst" in the trigger rows,
+// recorded bubble presses in the looper, and the ones already on screen.
+function stopBubbles() {
+  S.bubbles = 0; knobSeen.bubbles = null;
+  for (const t in S.matrix) S.matrix[t] = S.matrix[t].filter(a => a !== 'bubbles');
+  for (const L of LOOP.layers) L.ev = L.ev.filter(e => !(e.type === 'key' && e.key === 'u') && !(e.type === 'midi' && e.id === 'act:bubbles'));
+  AERO.clearBubbles(); syncUI(); syncLoopUI(); save(); status('Bubbles stopped.');
+}
+function setCamFx(k) {
+  S.camFx = AERO.CAM_FX[k] ? k : 'none'; $('camfx').value = S.camFx; save();
+  status(`Webcam effect: ${AERO.CAM_FX[S.camFx]}` + (webcam ? '' : ' (start the webcam to see it)'));
+}
+function nextCamFx() { const ks = Object.keys(AERO.CAM_FX); setCamFx(ks[(ks.indexOf(S.camFx) + 1) % ks.length]); }
 function goAero() {
   S.theme = 'aero'; S.wall = 'aqua'; S.bubbles = 0.5;
   for (const [t, a] of [['bar', 'dolphin'], ['kick', 'bubbles']]) if (!S.matrix[t].includes(a)) S.matrix[t].push(a);
@@ -943,12 +995,12 @@ function onKey(e) {
     h: () => (S.ctlMode === 'desktop' ? D.stage.classList.toggle('hideutil') : toggleUI()), f: fullscreen, p: popOut, t: () => { A.tap(); S.autoBpm = false; syncUI(); }, y: () => A.resync(),
     ' ': () => ACT.flash(1), b: () => D.stage.classList.toggle('blackout'), i: ACT.invert, g: () => ACT.glitch(1), x: () => ACT.error(1),
     n: () => ACT.folder(1), c: () => ACT.clone(1), q: () => A.trigger('kick', 1), w: () => A.trigger('snare', 1), e: () => A.trigger('hat', 1),
-    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), j: openMpk, escape: () => { if (MPK.detect) { MPK.detect = false; renderMpk(); } }, d: () => ACT.dolphin(1), u: () => ACT.bubbles(1),
-    k: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'), s: openCtlWin,
+    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), j: openMpk, escape: () => { if (MPK.detect) { MPK.detect = false; renderMpk(); } }, d: () => ACT.dolphin(1), u: () => (e.shiftKey ? stopBubbles() : ACT.bubbles(1)), v: nextCamFx,
+    k: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'), s: openCtlWin, v: () => setFx({ on: !S.fx.on }),
     a: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); }, ',': () => stepTrack(-1), '.': () => stepTrack(1), '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
   };
   map.z = () => (e.shiftKey ? undoLoop() : toggleRec());
-  if (map[k] && LOOP.rec && e.isTrusted && REC_KEYS.has(k)) LOOP.rec.ev.push({ b: A.beatPos - LOOP.rec.origin, type: 'key', key: k });
+  if (map[k] && LOOP.rec && e.isTrusted && !e.shiftKey && REC_KEYS.has(k)) LOOP.rec.ev.push({ b: A.beatPos - LOOP.rec.origin, type: 'key', key: k });
   if (map[k]) { e.preventDefault(); map[k](); }
   else if (k >= '1' && k <= '8') { S.layout = LAYOUTS[+k - 1]; solo = null; relayout(); syncUI(); save(); }
 }
@@ -964,6 +1016,7 @@ document.addEventListener('fullscreenchange', fit);
 // ---------- utility programs: the control panel, but as windows on the desktop ----------
 const UTILS = {
   audio: { title: 'Audio Mixer', icon: 'icon-folder-music', desc: 'Inputs, levels, beat', fs: ['fs-audio'], w: 390, h: 540 },
+  fx: { title: 'Conference Call', icon: 'icon-internet', desc: 'Echo, dropouts, howl', fs: ['fs-fx'], w: 380, h: 440 },
   aero: { title: 'Display Properties', icon: 'icon-settings', desc: 'Aero, wallpaper, cursors', fs: ['fs-aero', 'fs-scene'], w: 390, h: 470 },
   wins: { title: 'Window Manager', icon: 'icon-computer', desc: 'Layouts and contents', fs: ['fs-windows'], w: 380, h: 470 },
   media: { title: 'Media Library', icon: 'icon-folder-pictures', desc: 'Videos, webcam, screen', fs: ['fs-media'], w: 360, h: 260 },
@@ -1148,16 +1201,20 @@ Object.assign(MT, {
   undo: { label: 'Looper undo layer', short: 'Looper undo', trig: () => undoLoop() },
   next: { label: 'Next track', trig: () => stepTrack(1) },
   prev: { label: 'Previous track', short: 'Prev track', trig: () => stepTrack(-1) },
+  nobub: { label: 'Stop all bubbles', short: 'Stop bubbles', trig: () => stopBubbles() },
+  camfx: { label: 'Next webcam effect', short: 'Cam effect', trig: () => nextCamFx() },
   manual: { label: 'Manual mouse on/off', short: 'Manual mouse', trig: () => setManual(!S.manual) },
   aero: { label: 'Aero theme on/off', short: 'Aero theme', trig: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); } },
 });
 for (const [k, [label]] of Object.entries(MODS)) MT['bias:' + k] = { label, knob: v => (bias[k] = v) };
 Object.assign(MT, {
   gain: { label: 'Input gain', knob: v => { S.gain = Math.round(v * 80) / 20; A.setGain(S.gain); $('gain').value = S.gain; $('gainv').textContent = S.gain.toFixed(2); save(); } },
-  bubbles: { label: 'Ambient bubbles', knob: v => { S.bubbles = v; $('bubbles').value = v; save(); } },
+  bubbles: { label: 'Ambient bubbles', knob: v => { const p = knobSeen.bubbles; if (p != null && v > 0 && v < 1 && Math.abs(v - p) < 0.03) return; /* a resting knob jitters; that must not undo the slider */ knobSeen.bubbles = v; if (p == null && v > 0) return; /* first message only tells us where the knob sits */ S.bubbles = v; $('bubbles').value = v; save(); } },
   cursors: { label: 'Cursor count', knob: v => { const n = Math.round(v * 24); if (n !== S.cursors) { setCursorCount(n); $('ncur').value = n; $('ncurv').textContent = n; save(); } } },
   nwin: { label: 'Window count', knob: v => { const n = 1 + Math.round(v * 8); if (n !== S.nWin) setNWin(n); } },
 });
+for (const [k, [label, min, max]] of Object.entries(FXP)) MT['fx:' + k] = { label: 'Audio FX: ' + label, short: label, knob: v => setFx({ [k]: lerp(min, max, v), on: k === 'vol' ? S.fx.on : true }) };
+MT.fxon = { label: 'Audio effects on/off', short: 'Audio FX', trig: () => setFx({ on: !S.fx.on }) };
 const tgtShort = id => (MT[id] ? MT[id].short || MT[id].label : '—');
 const KEY_DEF = ['hit:kick', 'act:dolphin', 'hit:snare', 'act:bubbles', 'hit:hat', 'act:flash', 'act:invert', 'act:glitch', 'act:clone', 'act:error', 'act:marquee', 'act:folder'];
 const PAD_DEF = ['act:layout', 'act:rotate', 'act:shuffle', 'act:focus', 'random', 'act:step', 'tap', 'rec',

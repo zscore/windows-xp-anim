@@ -85,6 +85,14 @@
         <label><input type="checkbox" id="autobpm"> Auto BPM</label><b id="bpm"></b></div>
     </fieldset>
 
+    <fieldset id="fs-fx"><legend>Audio effects (conference call)</legend>
+      <div class="row"><label><input type="checkbox" id="fxon"> <b>Effects on (V)</b></label>
+        <label title="Play the mic / line-in or shared tab through the speakers and the effects. Use headphones with a mic."><input type="checkbox" id="fxmon"> Hear mic / tab input</label></div>
+      <div class="row" id="fxpre"></div>
+      <div id="fxrows"></div>
+      <div style="color:#666">Changes what you hear, not what the visuals react to. <b>Feedback howl</b> past about 85% keeps screaming by itself, like two laptops in one meeting room.</div>
+    </fieldset>
+
     <fieldset id="fs-windows"><legend>Windows</legend>
       <div class="row"><span class="l">Windows</span><input type="range" id="nwin" min="1" max="9" step="1"><span class="v" id="nwinv"></span></div>
       <div class="row"><span class="l">Layout</span><select id="layout" class="grow"></select></div>
@@ -97,12 +105,14 @@
     <fieldset id="fs-media"><legend>Videos</legend>
       <div class="row"><button class="xp-button" id="addvid">Add videos…</button><button class="xp-button" id="cam">Webcam</button><button class="xp-button" id="screen">Share screen/tab</button></div>
       <div style="color:#666">Share this tab (or the pop-out window) and show it in a window for the Zoom-style infinite mirror. The <b>Screen Mirror</b> content does a similar tunnel with no sharing.</div>
+      <div class="row"><span class="l">Webcam effect (V)</span><select id="camfx" class="grow"></select></div>
       <div id="vids"></div>
       <div style="color:#666">Or drag video files anywhere onto the page.</div>
     </fieldset>
 
     <fieldset id="fs-aero"><legend>Frutiger Aero</legend>
       <div class="row"><button class="xp-button" id="aeropreset">✨ Go full Aero</button><button class="xp-button" id="dolphinbtn">🐬 Dolphin (D)</button><button class="xp-button" id="burstbtn">🫧 Bubbles (U)</button></div>
+      <div class="row"><button class="xp-button" id="stopbub">Stop all bubbles (⇧U)</button></div>
       <div class="row"><span class="l">Theme (A)</span><select id="theme" class="grow"><option value="luna">XP Luna</option><option value="aero">Aero glass</option></select></div>
       <div class="row"><span class="l">Wallpaper</span><select id="wall" class="grow"><option value="bliss">Bliss</option><option value="aqua">Aqua ocean (animated)</option><option value="meadow">Meadow sky (animated)</option></select></div>
       <div class="row"><span class="l">Ambient bubbles</span><input type="range" id="bubbles" min="0" max="1" step="0.05"></div>
@@ -154,7 +164,7 @@
         <div><b>F</b> fullscreen</div><div><b>P</b> pop out</div><div><b>T</b> tap tempo</div>
         <div><b>Y</b> beat 1 now</div><div><b>1–8</b> layouts</div><div><b>L</b> next layout</div><div><b>[ ]</b> windows −/+</div>
         <div><b>R</b> randomize</div><div><b>Q W E</b> fake kick/snare/hat</div><div><b>Space</b> flash</div><div><b>B</b> blackout</div>
-        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>, .</b> prev/next track</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>S</b> controls in a second window</div><div><b>H</b> hide panel / utilities</div><div><b>J</b> MPK Mini setup</div><div><b>Z</b> record cursor loop</div><div><b>⇧Z</b> undo loop</div>
+        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>, .</b> prev/next track</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>⇧U</b> stop bubbles</div><div><b>V</b> webcam effect</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>S</b> controls in a second window</div><div><b>H</b> hide panel / utilities</div><div><b>J</b> MPK Mini setup</div><div><b>V</b> audio effects on/off</div><div><b>Z</b> record cursor loop</div><div><b>⇧Z</b> undo loop</div>
       </div>
     </fieldset>
   </div>

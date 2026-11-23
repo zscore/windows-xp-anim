@@ -245,8 +245,156 @@ window.AERO = (() => {
     },
   };
 
+  // ---------- webcam effects ----------
+  // camFx(key, st, g, v, s, w, h, A, x): draws video v (source crop s = [sx, sy, sw, sh]) into a w×h window canvas.
+  const CAM_FX = { none: 'None', aqua: 'Aqua Glass', lens: 'Bubble Lens', water: 'Underwater', tiles: 'Glass Tiles', aurora: 'Aurora Dream', sky: 'Sky Flare' };
+  function camState(st, w, h) {
+    let c = st.cam;
+    if (!c || c.w !== w || c.h !== h) {
+      const full = document.createElement('canvas'); full.width = w; full.height = h;
+      const soft = document.createElement('canvas'); soft.width = Math.max(8, w >> 3); soft.height = Math.max(8, h >> 3);
+      c = st.cam = { w, h, full, fg: full.getContext('2d'), soft, sg: soft.getContext('2d'), b: [], k: 0, L: null, s: null };
+    }
+    return c;
+  }
+  function tint(g, w, h, stops, mode, alpha = 1) {
+    const gr = g.createLinearGradient(0, 0, 0, h); stops.forEach((c, i) => gr.addColorStop(i / (stops.length - 1), c));
+    g.globalCompositeOperation = mode; g.globalAlpha = alpha; g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  }
+  function gloss(g, w, h, a) { // the half-moon highlight across the top of everything Aero
+    const gr = g.createLinearGradient(0, 0, 0, h * 0.55); gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0.03)');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, 0); g.lineTo(w, h * 0.3); g.quadraticCurveTo(w / 2, h * 0.62, 0, h * 0.3); g.closePath(); g.fill();
+  }
+  function rays(g, w, h, t, a) {
+    g.globalCompositeOperation = 'lighter';
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr;
+    for (let i = 0; i < 5; i++) { const x0 = w * (i + 0.5) / 5 + Math.sin(t * 0.4 + i * 2) * w * 0.06, sp = w * 0.1; g.beginPath(); g.moveTo(x0 - 4, 0); g.lineTo(x0 + 4, 0); g.lineTo(x0 + sp, h); g.lineTo(x0 - sp, h); g.fill(); }
+    g.globalCompositeOperation = 'source-over';
+  }
+  function bloom(c, g, w, h, a) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = a; g.drawImage(c.soft, 0, 0, w, h); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; }
+  function camBubbles(c, g, w, h, A, x, kick, rate) {
+    const m = Math.min(w, h), b = c.b;
+    if (kick) for (let i = 0; i < 6; i++) b.push({ x: Math.random() * w, y: h + Math.random() * 30, r: m * (0.02 + Math.random() * 0.06), ph: Math.random() * TAU });
+    if (Math.random() < x.dt * rate * (1 + A.level * 8)) b.push({ x: Math.random() * w, y: h + 20, r: m * (0.01 + Math.random() * 0.04), ph: Math.random() * TAU });
+    if (b.length > 90) b.splice(0, b.length - 90);
+    for (let i = b.length - 1; i >= 0; i--) {
+      const p = b[i]; p.y -= (m * 0.18 + p.r * 2) * x.dt * x.speed; p.x += Math.sin(x.t * 2 + p.ph) * m * 0.04 * x.dt;
+      if (p.y < -p.r * 2) { b.splice(i, 1); continue; }
+      g.drawImage(bubbleSprite, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+    }
+  }
+  function ribbons(g, w, h, A, x) {
+    g.globalCompositeOperation = 'lighter';
+    const bands = [A.bands.bass, A.bands.lowmid, A.bands.mid, A.bands.himid];
+    ['90,255,180', '80,200,255', '180,140,255', '160,255,240'].forEach((c, k) => {
+      const amp = h * (0.06 + bands[k] * 0.12), base = h * (0.3 + k * 0.1);
+      for (let layer = 0; layer < 3; layer++) {
+        g.strokeStyle = `rgba(${c},${0.08 + bands[k] * 0.12})`; g.lineWidth = h * (0.04 + layer * 0.05);
+        g.beginPath();
+        for (let px = 0; px <= w; px += 6) { const y = base + Math.sin(px / w * 5 + x.t * (0.5 + k * 0.2) * x.speed + k) * amp + Math.sin(px / w * 11 - x.t * 0.8) * amp * 0.3; px ? g.lineTo(px, y) : g.moveTo(px, y); }
+        g.stroke();
+      }
+    });
+    g.globalCompositeOperation = 'source-over';
+  }
+  const rrect = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
+  function camFx(key, st, g, v, s, w, h, A, x) {
+    const c = camState(st, w, h), m = Math.min(w, h);
+    const cam = (g2, dx, dy, dw, dh) => g2.drawImage(v, s[0], s[1], s[2], s[3], dx, dy, dw, dh);
+    const soft = () => cam(c.sg, 0, 0, c.soft.width, c.soft.height);
+    const kick = A.env.kick > c.k + 0.3; c.k = A.env.kick;
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+
+    if (key === 'aqua') {            // cyan duotone behind glass
+      cam(g, 0, 0, w, h); soft(); bloom(c, g, w, h, 0.2 + A.bands.bass * 0.3);
+      tint(g, w, h, ['#8ee9ff', '#1a9bf0', '#0a57b8'], 'color', 0.8);
+      tint(g, w, h, ['rgba(255,255,255,.55)', 'rgba(0,60,140,.5)'], 'soft-light');
+      rays(g, w, h, x.t, 0.07 + A.bands.high * 0.16);
+      camBubbles(c, g, w, h, A, x, kick, 1.5);
+      gloss(g, w, h, 0.38 + A.env.kick * 0.2);
+    } else if (key === 'lens') {     // blurred aqua room, sharp magnified view inside each floating bubble
+      soft(); g.drawImage(c.soft, 0, 0, w, h);
+      tint(g, w, h, ['#7fe3ff', '#1683cc', '#03315f'], 'color', 0.9);
+      g.fillStyle = 'rgba(0,30,80,.3)'; g.fillRect(0, 0, w, h);
+      rays(g, w, h, x.t, 0.06 + A.bands.high * 0.12);
+      if (!c.L) c.L = Array.from({ length: 7 }, (_, i) => ({ x: (i + 0.5) / 7 + rand(-0.05, 0.05), y: Math.random(), r: rand(0.13, 0.26), ph: rand(0, TAU), vy: rand(0.04, 0.09) }));
+      for (const L of c.L) {
+        L.y -= L.vy * x.dt * x.speed;
+        if (L.y < -L.r * 1.2) { L.y = 1 + L.r * 1.2; L.x = rand(0.08, 0.92); }
+        const r = m * L.r * (1 + A.bands.bass * 0.2 + A.env.kick * 0.08), px = L.x * w + Math.sin(x.t * 0.8 + L.ph) * m * 0.06, py = L.y * h, z = 1.6;
+        g.save(); g.beginPath(); g.arc(px, py, r * 0.97, 0, TAU); g.clip();
+        cam(g, px - px * z, py - py * z, w * z, h * z);
+        g.restore();
+        g.drawImage(bubbleSprite, px - r * 1.03, py - r * 1.03, r * 2.06, r * 2.06);
+      }
+      camBubbles(c, g, w, h, A, x, kick, 0.6);
+    } else if (key === 'water') {    // rippling refraction, deep-blue falloff, caustics
+      cam(c.fg, 0, 0, w, h);
+      const amp = m * (0.012 + A.bands.bass * 0.03), pad = amp * 1.5, step = Math.max(2, Math.round(h / 120));
+      for (let y = 0; y < h; y += step) {
+        const dx = Math.sin(y / h * 14 + x.t * 2.2) * amp + Math.sin(y / h * 37 - x.t * 3.1) * amp * 0.4;
+        g.drawImage(c.full, 0, y, w, step, dx - pad, y, w + pad * 2, step);
+      }
+      tint(g, w, h, ['#c4f4ff', '#45b0ec', '#0b4a94'], 'multiply', 0.85);
+      rays(g, w, h, x.t, 0.1 + A.bands.high * 0.2);
+      g.globalCompositeOperation = 'lighter'; g.strokeStyle = `rgba(200,245,255,${0.1 + A.bands.mid * 0.15})`; g.lineWidth = Math.max(1, m * 0.006);
+      for (let j = 0; j < 7; j++) {
+        g.beginPath(); const y0 = h * (j + 0.5) / 7;
+        for (let px = 0; px <= w; px += 8) { const y = y0 + Math.sin(px / w * 9 + x.t * 1.5 + j) * h * 0.02 + Math.sin(px / w * 3 - x.t + j * 2) * h * 0.03; px ? g.lineTo(px, y) : g.moveTo(px, y); }
+        g.stroke();
+      }
+      g.globalCompositeOperation = 'source-over';
+      camBubbles(c, g, w, h, A, x, kick, 4);
+    } else if (key === 'tiles') {    // a wall of glossy glass gadgets, each a little window onto the camera
+      cam(c.fg, 0, 0, w, h);
+      tint(g, w, h, ['#c9f5ff', '#3fb2ee', '#0b62b0'], 'source-over');
+      const cols = w > h * 1.2 ? 6 : 4, tw = w / cols, rows = Math.max(2, Math.round(h / tw)), th = h / rows, gap = Math.max(1.5, m * 0.012);
+      g.lineWidth = Math.max(1, m * 0.004); g.strokeStyle = 'rgba(255,255,255,.75)';
+      for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
+        const wave = Math.sin(x.t * 1.6 * x.speed - (q + r) * 0.7) * 0.5 + 0.5, sc = 0.9 + wave * 0.06 + A.env.kick * 0.06;
+        const cx = (q + 0.5) * tw, cy = (r + 0.5) * th, hw = tw / 2 * sc - gap / 2, hh = th / 2 * sc - gap / 2, z = 1.12 + wave * 0.18 + A.bands.bass * 0.1;
+        g.save(); rrect(g, cx - hw, cy - hh, hw * 2, hh * 2, Math.min(hw, hh) * 0.28); g.clip();
+        g.drawImage(c.full, cx - cx * z, cy - cy * z, w * z, h * z);
+        const gr = g.createLinearGradient(0, cy - hh, 0, cy + hh * 0.1); gr.addColorStop(0, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,.04)');
+        g.fillStyle = gr; g.beginPath(); g.ellipse(cx, cy - hh, hw * 1.4, hh * 1.05, 0, 0, TAU); g.fill();
+        g.restore();
+        rrect(g, cx - hw, cy - hh, hw * 2, hh * 2, Math.min(hw, hh) * 0.28); g.stroke();
+      }
+    } else if (key === 'aurora') {   // night glow: northern-light ribbons and sparkles over the picture
+      cam(g, 0, 0, w, h); soft();
+      tint(g, w, h, ['#3a4aa8', '#2a8a9a', '#c8ffe8'], 'multiply', 0.8);
+      bloom(c, g, w, h, 0.25 + A.level * 0.35);
+      ribbons(g, w, h, A, x);
+      if (!c.s) c.s = Array.from({ length: 26 }, () => [Math.random(), Math.random(), Math.random()]);
+      g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+      for (const [sx, sy, p] of c.s) {
+        const a = Math.abs(Math.sin(x.t * 1.7 + p * 10)) ** 3 * (0.35 + A.env.hat * 0.65), l = m * (0.015 + p * 0.03) * (0.6 + a);
+        g.strokeStyle = `rgba(235,255,255,${a})`; g.lineWidth = Math.max(1, l * 0.14);
+        g.beginPath(); g.moveTo(sx * w - l, sy * h); g.lineTo(sx * w + l, sy * h); g.moveTo(sx * w, sy * h - l); g.lineTo(sx * w, sy * h + l); g.stroke();
+      }
+      g.globalCompositeOperation = 'source-over';
+    } else if (key === 'sky') {      // bright blue-sky wash, drifting sun and lens flares
+      cam(g, 0, 0, w, h); soft(); bloom(c, g, w, h, 0.22 + A.bands.bass * 0.2);
+      tint(g, w, h, ['#2f8cf0', '#a8e0ff', '#e6ffc8'], 'soft-light', 0.9);
+      tint(g, w, h, ['rgba(70,160,255,.38)', 'rgba(255,255,255,0)', 'rgba(130,235,110,.28)'], 'screen');
+      g.globalCompositeOperation = 'lighter';
+      const sx = w * (0.5 + 0.36 * Math.sin(x.t * 0.25)), sy = h * 0.16, sr = m * (0.1 + A.level * 0.12);
+      const gr = g.createRadialGradient(sx, sy, 0, sx, sy, sr * 4);
+      gr.addColorStop(0, 'rgba(255,255,245,.95)'); gr.addColorStop(0.12, 'rgba(255,255,225,.6)'); gr.addColorStop(0.4, 'rgba(255,250,220,.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(sx - sr * 4, sy - sr * 4, sr * 8, sr * 8);
+      const fl = 0.1 + A.bands.high * 0.25;
+      [[0.35, 0.05, '120,220,255'], [0.6, 0.025, '255,230,150'], [0.9, 0.08, '160,255,200'], [1.3, 0.04, '200,180,255'], [1.7, 0.11, '120,200,255']].forEach(([u, r, col]) => {
+        g.fillStyle = `rgba(${col},${fl})`; g.beginPath(); g.arc(sx + (w / 2 - sx) * u, sy + (h / 2 - sy) * u, m * r * (1 + A.env.kick * 0.4), 0, TAU); g.fill();
+      });
+      g.globalCompositeOperation = 'source-over';
+      gloss(g, w, h, 0.25);
+    } else cam(g, 0, 0, w, h);
+  }
+
   return {
-    bubbleSprite, drawDolphin, leap, burst,
+    bubbleSprite, drawDolphin, leap, burst, CAM_FX, camFx,
+    clearBubbles() { bubbles.length = 0; bubAcc = 0; },
     init(bg, fx) { bg.width = BW; bg.height = BH; bgg = bg.getContext('2d'); fx.width = SW; fx.height = SH; fxg = fx.getContext('2d'); },
     frame(dt, A, opts) { T += dt; if (opts.wall !== 'bliss') drawBg(opts.wall, A); drawFx(A, dt, opts); },
   };
