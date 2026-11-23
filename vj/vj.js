@@ -173,7 +173,12 @@ function mkWin(i) {
     pulse: 0, glitch: 0, born: T, z: zTop++, css: '', filt: '' };
   w.g = w.cv.getContext('2d');
   el.addEventListener('contextmenu', e => { e.preventDefault(); stepContent(w, e.shiftKey ? -1 : 1); });
-  q('.xp-titlebar').addEventListener('dblclick', e => { if (!e.target.closest('.xp-controls')) maximizeWin(w); });
+  // A press on the title bar captures the pointer (attachDrag), so its click and dblclick are targeted at the
+  // window, not the title bar: hit-test by position instead.
+  el.addEventListener('dblclick', e => {
+    const b = q('.xp-titlebar').getBoundingClientRect(), c = q('.xp-controls').getBoundingClientRect();
+    if (e.clientY >= b.top && e.clientY <= b.bottom && e.clientX >= b.left && e.clientX < c.left) maximizeWin(w);
+  });
   const [bMin, bMax, bClose] = el.querySelectorAll('.xp-btn-ctl');
   bMin.addEventListener('click', () => minimizeWin(w));
   bMax.addEventListener('click', () => maximizeWin(w));
@@ -190,8 +195,20 @@ function setContent(w, k) {
   S.contents[w.i] = k; save(); updateTasks(); syncSlots();
 }
 function updateTasks() {
-  D.tasks.innerHTML = wins.map((w, i) => { const inf = contentInfo(w.content); return `<div class="xp-task${i === active && !w.min ? ' active' : ''}${w.min ? ' min' : ''}" data-i="${i}"><img src="${AS(inf.icon)}">${esc(inf.name)}</div>`; }).join('')
-    + Object.entries(UTILS).filter(([, u]) => u.open).map(([k, u]) => `<div class="xp-task util${u.min ? ' min' : ''}" data-u="${k}"><img src="${AS(u.icon)}">${u.title}</div>`).join('');
+  const items = wins.map((w, i) => { const inf = contentInfo(w.content); return { cls: `xp-task${i === active && !w.min ? ' active' : ''}${w.min ? ' min' : ''}`, i, icon: AS(inf.icon), name: inf.name }; })
+    .concat(Object.entries(UTILS).filter(([, u]) => u.open).map(([k, u]) => ({ cls: `xp-task util${u.min ? ' min' : ''}`, u: k, icon: AS(u.icon), name: u.title })));
+  // Buttons are updated in place. This runs on every snare ("Focus next window"): rebuilding the buttons
+  // would drop any click whose press and release fall on either side of the rebuild.
+  const kids = D.tasks.children;
+  while (kids.length > items.length) D.tasks.lastChild.remove();
+  items.forEach((it, j) => {
+    let el = kids[j];
+    if (!el) { el = mk('div', '', '<img>'); el.append(''); D.tasks.append(el); }
+    if (el.className !== it.cls) el.className = it.cls;
+    for (const a of ['i', 'u']) { if (it[a] == null) delete el.dataset[a]; else if (el.dataset[a] !== String(it[a])) el.dataset[a] = it[a]; }
+    if (el.firstChild.getAttribute('src') !== it.icon) el.firstChild.src = it.icon;
+    if (el.lastChild.nodeValue !== it.name) el.lastChild.nodeValue = it.name;
+  });
 }
 
 // ---------- direct manipulation (your own mouse) ----------
@@ -424,7 +441,7 @@ function relayout() {
   let order = wins.map((_, i) => wins[(i + rot) % n]);
   if (solo && wins.includes(solo)) order = [solo, ...order.filter(w => w !== solo)];
   const R = layoutRects(solo ? 'hero' : S.layout, n);
-  order.forEach((w, i) => { w.tgt = R[i]; if (S.layout === 'nested' && !solo) w.z = 10 + i; });
+  order.forEach((w, i) => { w.tgt = R[i]; w.max = null; if (S.layout === 'nested' && !solo) w.z = 10 + i; });
   if (S.layout !== 'nested' || solo) order[0].z = Math.max(order[0].z, solo ? ++zTop : order[0].z);
 }
 
@@ -1122,6 +1139,8 @@ for (const [type, kind] of [['pointermove', 'move'], ['pointerdown', 'down'], ['
     const pt = loopPt(e); r.last = pt;
     const ls = r.samples.at(-1); if (!ls || pt.b - ls.b > 0.004) r.samples.push(pt);
     if (kind === 'move') return;
+    // The looper's own buttons are not part of the take: a recorded press on Stop would make the ghost press Record every loop.
+    if (kind === 'up' ? !r.down : e.target.closest?.('#fs-loop')) return;
     if (kind === 'down') r.down = true; if (kind === 'up') r.down = false;
     r.ev.push({ ...pt, type: kind, button: e.button });
   }, true);
@@ -1131,7 +1150,7 @@ function loopDispatch(L, ev) {
   const cx = sr.left + ev.x * stageScale, cy = sr.top + ev.y * stageScale;
   if (ev.type === 'midi') { MT[ev.id]?.trig(ev.s); return; }
   if (ev.type === 'key') { onKey({ key: ev.key, target: null, shiftKey: false, isTrusted: false, preventDefault() {} }); return; }
-  const under = doc.elementFromPoint(cx, cy), inStage = under && D.stage.contains(under);
+  const under = doc.elementFromPoint(cx, cy), inStage = under && D.stage.contains(under) && !under.closest('#fs-loop'); // ghosts never work the looper itself
   const tgt = (ev.type === 'up' || ev.type === 'move') ? L.press : inStage ? under : null;
   const base = { bubbles: true, cancelable: true, composed: true, clientX: cx, clientY: cy, button: ev.button || 0, view: win };
   const ptr = (type, buttons) => tgt.dispatchEvent(new win.PointerEvent(type, { ...base, buttons, pointerId: 70 + L.id, pointerType: 'mouse', isPrimary: false }));
@@ -1231,7 +1250,7 @@ let srcBy = {};
 function midiIndex() { srcBy = {}; for (const id in SLOTS) { const k = SLOTS[id].src && slotSrc(id); if (k) srcBy[k] = id; } }
 const ctlName = key => { const [, kind, ch, num] = key.match(/^(.)(\d+):(\d+)$/); return `ch${ch} ${kind === 'n' ? 'note' : 'CC'} ${num}`; };
 const ccPrev = {};
-function midiSay(text) { $('midilast').textContent = text; const e = MPK.el?.querySelector('.mpk-last'); if (e) e.textContent = text; }
+function midiSay(text) { $('midilast').textContent = MPK.last = text; const e = MPK.el?.querySelector('.mpk-last'); if (e) e.textContent = text; }
 function midiIn(kind, ch, num, v) {
   const key = `${kind}${ch}:${num}`;
   if (MPK.detect) {
@@ -1273,7 +1292,7 @@ function initMidi() {
 
 // MPK Mini Setup: a picture of the controller. Click a control to choose what it does; Detect teaches the app
 // which MIDI message a pad or knob sends (it depends on the program loaded on the MPK).
-const MPK = { el: null, rect: { x: 290, y: 70, w: 700, h: 462 }, open: false, sel: 'pad1', bank: 'A', detect: false, lastDet: '', vals: {} };
+const MPK = { el: null, rect: { x: 290, y: 70, w: 700, h: 462 }, open: false, sel: 'pad1', bank: 'A', detect: false, lastDet: '', vals: {}, last: 'Hit a pad, key or knob to see it here.' };
 function mpkInspector() {
   const id = MPK.sel, sl = SLOTS[id];
   if (sl.kind === 'joy') return `<div class="row"><b>Joystick</b></div><div class="hint">Left/right sends pitch bend. It is a Modulation source: open Modulation and pick <b>bend</b> as the source of any parameter. How hard you hit keys and pads is the source <b>note</b>.</div>`;
@@ -1313,7 +1332,7 @@ function renderMpk() {
         <div class="mpk-keys">${keys}</div>
       </div>
       <fieldset class="mpk-insp">${mpkInspector()}</fieldset>
-      <div class="row"><span class="grow mpk-last">Hit a pad, key or knob to see it here.</span><button class="xp-button" data-m="reset">Reset everything</button></div>
+      <div class="row"><span class="grow mpk-last">${esc(MPK.last)}</span><button class="xp-button" data-m="reset">Reset everything</button></div>
     </div>`;
   syncMidiUI();
 }
@@ -1358,7 +1377,12 @@ AERO.init(D.aerobg, D.aerofx);
 loadCursors();
 D.tasks.addEventListener('click', e => {
   const uk = e.target.closest('[data-u]')?.dataset.u;
-  if (uk) { const u = UTILS[uk]; if (u.min || +u.el.style.zIndex < uz) openUtil(uk); else minimizeUtil(uk); return; }
+  if (uk) {
+    // On top = above every other open desktop program (uz also counts Start menu openings, so it can't tell).
+    const u = UTILS[uk], top = Math.max(0, ...[...D.xlayer.children].filter(x => x !== u.el && x.style.display !== 'none').map(x => +x.style.zIndex || 0));
+    if (u.min || D.stage.classList.contains('hideutil') || +u.el.style.zIndex < top) openUtil(uk); else minimizeUtil(uk);
+    return;
+  }
   const w = wins[e.target.closest('[data-i]')?.dataset.i]; if (!w) return;
   if (w.min) restoreWin(w); else if (wins[active] === w) minimizeWin(w); else setActive(w);
 });

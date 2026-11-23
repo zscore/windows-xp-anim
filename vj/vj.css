@@ -32,7 +32,9 @@ body.popped #poppedmsg { display: grid; }
 .marq { position: absolute; left: 0; top: 0; border: 1px solid #316ac5; background: rgba(49, 106, 197, .28); }
 .rip { position: absolute; left: 0; top: 0; width: 40px; height: 40px; margin: -20px 0 0 -20px; border: 2px solid #fff; border-radius: 50%; }
 
-#taskbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; }
+/* Above every visual window (their z-index counts up from 10; they pulse-scale and can be dragged or maximized over the
+   taskbar, which would swallow its clicks), below #aerofx (100000) and the utilities / Start menu (200000+). */
+#taskbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 99999; }
 #tasks { flex: 1; display: flex; min-width: 0; overflow: hidden; padding-right: 4px; }
 #tasks .xp-task { flex: 0 1 160px; min-width: 24px; }
 #cursors { position: absolute; inset: 0; pointer-events: none; }
