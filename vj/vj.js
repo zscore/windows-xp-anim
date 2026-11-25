@@ -859,7 +859,7 @@ function frame() {
     }
   });
 
-  if (updStatus) syncPads();
+  if (updStatus) { syncPads(); if (MPK.open && showNow() !== MPK.show) renderMpk(); }
   if (!H.freeze) {
     trailFrame(dt);
     AERO.frame(dt, A, { wall: S.wall, bubbles: S.bubbles });
@@ -1220,7 +1220,7 @@ function onKey(e) {
     h: () => (S.ctlMode === 'desktop' ? D.stage.classList.toggle('hideutil') : toggleUI()), f: fullscreen, p: popOut, t: () => { A.tap(); S.autoBpm = false; syncUI(); }, y: () => A.resync(),
     ' ': () => ACT.flash(1), b: () => D.stage.classList.toggle('blackout'), i: ACT.invert, g: () => ACT.glitch(1), x: () => ACT.error(1),
     n: () => ACT.folder(1), c: () => ACT.clone(1), q: () => A.trigger('kick', 1), w: () => A.trigger('snare', 1), e: () => A.trigger('hat', 1),
-    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), j: openMpk, escape: () => { allOff(); if (MPK.detect) { MPK.detect = false; renderMpk(); } }, d: () => ACT.dolphin(1), u: () => (e.shiftKey ? stopBubbles() : ACT.bubbles(1)), v: nextCamFx,
+    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), j: openMpk, escape: () => { allOff(); if (saver) { saverOff(); syncPads(); } if (MPK.detect) { MPK.detect = false; renderMpk(); } }, d: () => ACT.dolphin(1), u: () => (e.shiftKey ? stopBubbles() : ACT.bubbles(1)), v: nextCamFx,
     k: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'), s: openCtlWin, v: () => setFx({ on: !S.fx.on }),
     a: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); }, ',': () => stepTrack(-1), '.': () => stepTrack(1), '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
   };
@@ -1657,7 +1657,18 @@ for (let i = 0; i < 25; i++) SLOTS['key' + i] = { kind: 'key', name: `${NOTES[i 
 // Note 48–72 is the MPK's default range; other octaves fold onto the same two.
 const keyIdx = num => (num === 72 ? 24 : (((num - 48) % 24) + 24) % 24);
 const slotSrc = id => S.midi.src[id] ?? SLOTS[id].src;
-const slotTgt = id => S.midi.assign[id] ?? SLOTS[id].def;
+const ownTgt = id => S.midi.assign[id] ?? SLOTS[id].def;
+// Pads play the focused show (bank A its main moves, bank B the extras), and knobs its knob params if it has any;
+// with no show up they do their own jobs.
+const showPad = id => { const sl = SLOTS[id]; return sl?.kind === 'pad' ? SHOWS.host.padTgt(showNow(), sl.bank, sl.n) : sl?.kind === 'knob' ? SHOWS.host.knobTgt(showNow(), sl.n) : null; };
+const slotTgt = id => showPad(id) ?? ownTgt(id);
+// The show the pads play: the active window's, else the topmost open show window, else a show wallpaper.
+function showNow() {
+  const w = wins[active]; if (w && !w.min && SHOWS.list[w.content]) return w.content;
+  let top = null; for (const x of wins) if (!x.min && SHOWS.list[x.content] && (!top || x.z > top.z)) top = x;
+  if (top) return top.content;
+  return typeof S.wall === 'string' && S.wall.startsWith('show:') ? S.wall.slice(5) : null;
+}
 let srcBy = {};
 function midiIndex() { srcBy = {}; for (const id in SLOTS) { const k = SLOTS[id].src && slotSrc(id); if (k) srcBy[k] = id; } }
 const ctlName = key => { const [, kind, ch, num] = key.match(/^(.)(\d+):(\d+)$/); return `ch${ch} ${kind === 'n' ? 'note' : 'CC'} ${num}`; };
@@ -1714,12 +1725,13 @@ function mpkInspector() {
   const id = MPK.sel, sl = SLOTS[id];
   if (sl.kind === 'joy') return `<div class="row"><b>Joystick</b></div><div class="hint">Left/right sends pitch bend. It is a Modulation source: open Modulation and pick <b>bend</b> as the source of any parameter. How hard you hit keys and pads is the source <b>note</b>.</div>`;
   const src = sl.kind === 'key' ? '' : slotSrc(id) ? `listens to ${ctlName(slotSrc(id))}` : 'not detected yet';
-  const cur = slotTgt(id), opt = f => Object.entries(MT).filter(([, t]) => f(t)).map(([k, t]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(t.label)}</option>`).join('');
+  const sp = showPad(id), cur = ownTgt(id), opt = f => Object.entries(MT).filter(([, t]) => f(t)).map(([k, t]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(t.label)}</option>`).join('');
   const trig = `<optgroup label="Hits and actions">${opt(t => t.trig && !t.g)}</optgroup><optgroup label="Holds and set pieces">${opt(t => t.g === 'perf')}</optgroup><optgroup label="Scenes, windows, loops">${opt(t => t.g === 'sel')}</optgroup>`, knob = `<optgroup label="Knob parameters">${opt(t => t.knob)}</optgroup>`;
   const verb = sl.kind === 'knob' ? 'turn' : 'hit';
   return `<div class="row"><b>${sl.name}</b><span class="grow src">${src}</span>${sl.kind === 'key' ? '' : `<button class="xp-button${MPK.detect ? ' recording' : ''}" data-m="detect">${MPK.detect ? '■ Stop' : 'Detect'}</button>`}</div>
     <div class="row"><span>Does</span><select class="grow" data-m="tgt"><option value="none">Nothing</option>${sl.kind === 'knob' ? knob + trig : trig + knob}</select>
       ${MT[cur]?.trig ? '<button class="xp-button" data-m="test">Test</button>' : ''}<button class="xp-button" data-m="def">Default</button></div>
+    ${sp ? `<div class="hint">While <b>${esc(SHOWS.list[showNow()].name)}</b> is up, this pad plays <b>${esc(MT[sp].label)}</b>. "Does" is its job when no show is up.</div>` : ''}
     <div class="hint${MPK.detect ? ' det' : ''}">${MPK.detect ? `Now ${verb} <b>${sl.name}</b> on the MPK. It moves on to the next ${sl.kind} by itself.`
       : sl.kind === 'key' ? 'Every key has its own job. Harder hits are stronger, and a (hold) action lasts as long as the key is down. Esc releases anything stuck.'
       : `If this ${sl.kind} does nothing or lights up the wrong control here, press Detect and ${verb} it. Detect keeps going, so you can do all eight in a row.`}</div>`;
@@ -1727,6 +1739,7 @@ function mpkInspector() {
 function renderMpk() {
   if (!MPK.el) return;
   const cls = id => (id === MPK.sel ? ' sel' : '');
+  MPK.show = showNow();
   const pad = n => { const id = 'pad' + (n + (MPK.bank === 'B' ? 8 : 0)); return `<div class="mpk-pad${cls(id)}" data-slot="${id}"><b>${n}</b><span>${esc(tgtShort(slotTgt(id)))}</span></div>`; };
   const knob = n => { const id = 'knob' + n; return `<div class="mpk-knob${cls(id)}" data-slot="${id}"><i style="--v:${MPK.vals[id] || 0}"></i><b>K${n}</b><span>${esc(tgtShort(slotTgt(id)))}</span></div>`; };
   let keys = '', wi = 0;
@@ -1742,7 +1755,7 @@ function renderMpk() {
       <div class="mpk-unit">
         <div class="mpk-top">
           <div class="mpk-side"><div class="mpk-joy${cls('joy')}" data-slot="joy"><i></i></div>
-            <div class="mpk-bank"><span>Pad bank</span><button class="xp-button${MPK.bank === 'A' ? ' bankon' : ''}" data-bank="A">A</button><button class="xp-button${MPK.bank === 'B' ? ' bankon' : ''}" data-bank="B">B</button></div></div>
+            <div class="mpk-bank"><span>Pad bank</span><button class="xp-button${MPK.bank === 'A' ? ' bankon' : ''}" data-bank="A">A</button><button class="xp-button${MPK.bank === 'B' ? ' bankon' : ''}" data-bank="B">B</button>${MPK.show ? `<span class="mpk-show" title="The pads play the focused show">▶ ${esc(SHOWS.list[MPK.show].name)}</span>` : ''}</div></div>
           <div class="mpk-pads">${[5, 6, 7, 8, 1, 2, 3, 4].map(pad).join('')}</div>
           <div class="mpk-knobs">${[1, 2, 3, 4, 5, 6, 7, 8].map(knob).join('')}</div>
         </div>
@@ -1770,7 +1783,7 @@ function openMpk() {
       const m = e.target.closest('[data-m]')?.dataset.m, bank = e.target.closest('[data-bank]')?.dataset.bank, slot = e.target.closest('[data-slot]')?.dataset.slot;
       if (m === 'close') { el.style.display = 'none'; MPK.open = false; MPK.detect = false; return; }
       if (m === 'detect') { MPK.detect = !MPK.detect; MPK.lastDet = ''; }
-      else if (m === 'test') { const t = MT[slotTgt(MPK.sel)]; t?.trig(1); if (t?.off) later(1.6, () => t.off()); }
+      else if (m === 'test') { const t = MT[ownTgt(MPK.sel)]; t?.trig(1); if (t?.off) later(1.6, () => t.off()); }
       else if (m === 'def') { delete S.midi.src[MPK.sel]; delete S.midi.assign[MPK.sel]; midiIndex(); save(); }
       else if (m === 'reset') { S.midi = { src: {}, assign: {} }; MPK.detect = false; midiIndex(); save(); }
       else if (bank) { MPK.bank = bank; if (SLOTS[MPK.sel].kind === 'pad') MPK.sel = 'pad' + (SLOTS[MPK.sel].n + (bank === 'B' ? 8 : 0)); }
@@ -1883,12 +1896,16 @@ function showUpdate() {
   takeover('update', 'upd', `<img src="${AS('logo-window')}"><div><b>Installing update ${updN} of 47…</b><div class="updbar"><i style="width:${(updN / 47 * 100).toFixed(1)}%"></i></div><span>Do not turn off or unplug your speakers.</span></div>`);
 }
 perf('update', 'Installing updates', 'Updates', () => { H.update = true; updN = 1; showUpdate(); }, () => { H.update = false; takeoff('update'); });
-perf('saver', 'Screen saver: the active window, full screen', 'Screen saver', () => {
+function saverOn() {
   const c = wins[active]?.content, k = VIZ[c] && c !== 'mirror' ? c : pick(['pipes', 'maze', 'logo', 'stars', 'mystify']);
   takeover('saver', 'saver', '<canvas width="640" height="360"></canvas>');
   const g = D.stage.querySelector('#saver canvas').getContext('2d'), st = {};
   VIZ[k].init?.(st, 640, 360, g); saver = { k, g, st };
-}, () => { saver = null; takeoff('saver'); });
+}
+function saverOff() { saver = null; takeoff('saver'); }
+// A toggle, not a hold: one hit turns it on, the next turns it off (Esc also turns it off).
+perf('saver', 'Screen saver on/off: the active window, full screen', 'Screen saver', () => { saver ? saverOff() : saverOn(); syncPads(); });
+MT.saver.isOn = () => !!saver;
 perf('hang', 'Not responding', 'Not responding', () => {
   H.hang = true;
   wins.forEach(w => { w.el.classList.add('hang'); w.ttl.textContent = contentInfo(w.content).title + ' (Not Responding)'; });
@@ -1998,6 +2015,7 @@ function syncPads() {
   for (const b of pads.querySelectorAll('[data-pp]')) {
     const why = padIdle(b.dataset.pp), t = MT[b.dataset.pp], tip = why ? `${t.label} — ${why}` : t.label;
     b.classList.toggle('idle', !!why); if (b.title !== tip) b.title = tip;
+    if (t.isOn) b.classList.toggle('on', t.isOn());
   }
 }
 function syncExtras() {
@@ -2044,5 +2062,5 @@ syncMediaUI();
 if (S.ctlMode === 'desktop') setCtlMode('desktop', ['audio']);
 fit();
 requestAnimationFrame(frame);
-window.XPVJ = { A, get S() { return S; }, H, MT, wins, curs, fire, ACT, MIDI, midiIn }; // console access for tinkering
+window.XPVJ = { A, get S() { return S; }, H, MT, wins, curs, fire, ACT, MIDI, midiIn, slotTgt, showNow, openContent, openMpk, MPK }; // console access for tinkering
 })();

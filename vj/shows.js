@@ -24,6 +24,9 @@
 //       strike: { label: 'Lightning strike', short: 'Strike', run(s) {}, key: 'F1' },   // key: keyboard shortcut (F1–F12 are free; letters, digits and most punctuation are taken)
 //     },
 //
+//     pads: { A: [...8 act keys], B: [...] },   // optional: what MPK pad banks A / B play while this show has the floor
+//     knobs: [...8 param keys], knobsOn() {},   // optional: what MPK knobs 1..8 play then (knobsOn: return false to give them back)
+//
 //     mods: {                            // AUDIO-DRIVEN AMOUNTS. def.M[key] is set every frame (0 = idle, about 0..1.5).
 //       glow: ['Storm glow', 'kick', 0.5],   // [label, default source, default amount]
 //     },
@@ -79,6 +82,15 @@ window.SHOWS = (() => {
   const wallOf = k => (typeof k === 'string' && k.startsWith('show:') && list[k.slice(5)]?.wall ? list[k.slice(5)] : null);
   const fire = (a, s = 1) => { a.run(s); if (isHold(a) && C) C.later(C.A.beatLen() * 2, () => a.off()); }; // a hold played from a click lasts two beats
   const fieldsets = {};
+  // The show's buttons, grouped the way the MPK pads play them (bank A, bank B), then any the pads don't reach.
+  const actBtn = (k, a) => `<button class="xp-button${isHold(a) ? ' hold' : ''}" data-sa="${k}" title="${esc(a.label)}${isHold(a) ? ' (hold)' : ''}">${esc(a.short || a.label)}${a.key ? `<kbd>${esc(a.key)}</kbd>` : ''}</button>`;
+  const actRows = (d, acts) => {
+    if (!acts.length) return '';
+    const row = ks => `<div class="row sacts">${ks.map(k => actBtn(k, d.acts[k])).join('')}</div>`;
+    if (!d.pads) return row(acts.map(([k]) => k));
+    const A = (d.pads.A || []).filter(k => d.acts[k]), B = (d.pads.B || []).filter(k => d.acts[k]), rest = acts.map(([k]) => k).filter(k => !A.includes(k) && !B.includes(k));
+    return (A.length ? `<div class="sgrp pads">Pads, bank A</div>${row(A)}` : '') + (B.length ? `<div class="sgrp pads">Pads, bank B</div>${row(B)}` : '') + (rest.length ? `<div class="sgrp pads">More</div>${row(rest)}` : '');
+  };
 
   const host = {
     _seen: {},
@@ -173,8 +185,20 @@ window.SHOWS = (() => {
             MT[t + '+'] = { label: `${label}: next`, short: `Next ${p.label.toLowerCase()}`, trig: () => host.step(d, k, 1), rec: true };
           } else MT[t] = { label, short: p.label, knob: v => host.set(d, k, snap(p, p.min + (p.max - p.min) * v)) };
         }
+        for (const [k, a] of Object.entries(d.acts || {})) if (!isHold(a) && MT[`act:${id(d, k)}`]) MT[`act:${id(d, k)}`].short = a.short || a.label; // short pad labels
         for (const [k, a] of Object.entries(d.acts || {})) if (isHold(a)) perf(`sh:${id(d, k)}`, `${d.name}: ${a.label}`, a.short || a.label, s => a.run(s), () => a.off());
       }
+    },
+    // MPK pads: while a show has the floor, pad bank A / B plays def.pads.A / B (act keys for pads 1..8).
+    // Returns the MIDI target id made by acts() / midi() above, or null to fall back to the pad's own job.
+    padTgt(key, bank, n) {
+      const d = list[key], k = d?.pads?.[bank]?.[n - 1], a = k && d.acts?.[k];
+      return a ? (isHold(a) ? 'sh:' : 'act:') + id(d, k) : null;
+    },
+    // MPK knobs: while a show has the floor, knobs 1..8 play def.knobs (param keys), unless def.knobsOn() says not now.
+    knobTgt(key, n) {
+      const d = list[key], k = d?.knobs?.[n - 1];
+      return k && d.params?.[k] && !d.params[k].bool && (!d.knobsOn || d.knobsOn()) ? `sp:${id(d, k)}` : null;
     },
     keymap: null,
     // Boot: fill the fieldsets, the wallpaper list, the overlays and the environment the shows see.
@@ -188,7 +212,7 @@ window.SHOWS = (() => {
         for (const [k, p] of Object.entries(d.params || {})) (groups[p.menu || 'Options'] = groups[p.menu || 'Options'] || []).push([k, p]);
         fs.innerHTML = `<legend>${esc(d.name)}</legend>
           <div class="row"><button class="xp-button" data-sopen><b>Open ${esc(file(d))}</b></button>${d.wall ? '<label title="Show it behind the desktop instead of in a window"><input type="checkbox" data-swall> As wallpaper</label>' : ''}</div>
-          ${acts.length ? `<div class="row sacts">${acts.map(([k, a]) => `<button class="xp-button${isHold(a) ? ' hold' : ''}" data-sa="${k}" title="${esc(a.label)}${isHold(a) ? ' (hold)' : ''}">${esc(a.short || a.label)}${a.key ? `<kbd>${esc(a.key)}</kbd>` : ''}</button>`).join('')}</div>` : ''}
+          ${actRows(d, acts)}
           ${Object.entries(groups).map(([t, ps]) => `<div class="sgrp">${esc(t)}</div>` +
             ps.filter(([, p]) => kind(p) === 'opt').map(([k, p]) => `<div class="row"><span class="l">${esc(p.label)}</span><select class="grow" data-sp="${k}"></select></div>`).join('') +
             ps.filter(([, p]) => kind(p) === 'num').map(([k, p]) => `<div class="row"><span class="l">${esc(p.label)}</span><input type="range" data-sp="${k}" min="${p.min}" max="${p.max}" step="${p.step || 0.01}"><span class="v"></span></div>`).join('') +

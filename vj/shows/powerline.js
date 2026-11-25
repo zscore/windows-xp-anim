@@ -122,7 +122,7 @@ uniform ivec2 u_ladCell, u_ladDim;
 uniform sampler2DArray u_sky;
 uniform vec2 u_canvas, u_plate, u_view, u_O;
 uniform float u_gap, u_sag;
-uniform float u_s, u_k, u_axis, u_pgmax, u_E, u_lit, u_relight, u_pump, u_vig, u_left;
+uniform float u_s, u_k, u_axis, u_pgmax, u_E, u_lit, u_relight, u_pump, u_vig, u_left, u_dark;
 uniform int u_fold;
 uniform vec4 u_carry[16];
 uniform int u_skyA, u_skyB;
@@ -260,6 +260,8 @@ void main() {
     vec3 sc = ps.x < u_axis ? u_signA : u_signB;
     strct = mix(strct, clamp(sc * (0.30 + 0.95 * ramp), 0.0, 1.0), msk.b);
   }
+  // blackout: the sky goes out and the steel drops to a silhouette; the electricity below is added on top, so it is all that's lit
+  sky *= 1.0 - 0.96 * u_dark; strct *= 1.0 - 0.78 * u_dark;
   vec3 c = mix(sky, strct, alpha);
 
   // ---- pole flashes (summed into one colour on the way in)
@@ -302,7 +304,7 @@ void main() {
 precision highp float;
 uniform sampler2D u_src;
 uniform vec2 u_view, u_tex;
-uniform float u_shift, u_grain, u_seed;
+uniform float u_shift, u_grain, u_seed, u_neg;
 out vec4 o;
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 void main() {
@@ -314,6 +316,7 @@ void main() {
              texture(u_src, f / u_tex).g,
              texture(u_src, vec2(clamp(f.x + u_shift, lo, hi), f.y) / u_tex).b);
   } else c = texture(u_src, f / u_tex).rgb;
+  c = mix(c, 1.0 - c, u_neg);    // the strobe act: a photo negative
   vec2 g = floor(f) + u_seed;
   float n = (hash(g) + hash(g * 1.37 + 17.0) + hash(g * 0.71 + 41.0) - 1.5) * 2.0;
   o = vec4(clamp(c + n * u_grain, 0.0, 1.0), 1.0);
@@ -468,9 +471,10 @@ void main() {
     split: null, splitN: 0, chop: null, chopHeld: 0, chopHit: 0, panel: null, shatterHeld: 0,
     pulses: [], flashes: [], spark: 0, flashSeed: 0,
     signIdx: 0, signUntil: -1,
-    uni: 0, mir: 0, sweep: { held: false, t0: 0, v: 0, rel: -1, from: 0 },
+    uni: 0, mir: 0, arm: new Float32Array(8), sweep: { held: false, t0: 0, v: 0, rel: -1, from: 0 },
     punch: 0, surge: 0,
-    beat: null, bar: null, s16: null,
+    whip: null, whipDir: 1, strobe: null, neg: 0, darkHeld: false, dark: 0, rise: null, riseV: 0,
+    beat: null, bar: null, s16: null, bp: 0,
     hit: { kick: 0, snare: 0, hat: 0 }, kickBar: false,
     pendingSky: -1, lastSkyP: null,
   };
@@ -478,6 +482,12 @@ void main() {
   if (A0?.on) for (const k of ['kick', 'snare', 'hat']) A0.on(k, s => { sim.hit[k] = Math.max(sim.hit[k], s || 0.8); });
 
   const P = () => def.P;
+  // The 8 arms a knob can lift on its own (K1–K4 top row: the cap and the top crossarm; K5–K8: the two below),
+  // in knob order, and which arm each rig tile belongs to (a *_diag tile is part of its arm).
+  const ARMS = ['capL', 'capR', 'topL', 'topR', 'midL', 'midR', 'lowL', 'lowR'];
+  const ARM_TILE = { 'cap-1': 0, cap1: 1, arm0: 2, arm1: 3, arm2: 4, arm3: 5, arm4: 6, arm5: 7 };
+  // a group's angle: the whole-rig lean, the mirrored breathe, and its own arm (positive lifts the tip on either side)
+  const angle = tl => clamp(sim.uni + (sim.mir + (sim.arm[ARM_TILE[tl.name.replace('_diag', '')]] || 0)) * tl.side, -60, 60);
   const loaded = () => SKY_ORDER.filter(i => R.sky[i]);
   const vivid = (c, floor) => { const m = Math.max(...c); return m < floor ? c.map(v => Math.min(1, v * floor / m)) : c.slice(); };
   const beatLen = () => (A0 ? A0.beatLen() : 0.5);
@@ -545,7 +555,7 @@ void main() {
     // beat grid
     const b = Math.floor(bp), s16 = Math.floor(bp * 4), bar = Math.floor(bp / 4);
     const newBeat = sim.beat !== null && b !== sim.beat, newBar = sim.bar !== null && bar !== sim.bar, new16 = sim.s16 !== null && s16 !== sim.s16;
-    sim.beat = b; sim.bar = bar; sim.s16 = s16;
+    sim.beat = b; sim.bar = bar; sim.s16 = s16; sim.bp = bp;
     if (newBar) {
       sim.kickBar = true;
       const n = +p.auto;
@@ -567,6 +577,23 @@ void main() {
     sim.spark *= Math.exp(-dt * 60 / 2.6);
     sim.punch *= Math.exp(-dt / 0.34);
     sim.surge *= Math.exp(-dt / 0.25);
+
+    // strobe: a negative on every other 8th for a bar, counted on the grid so it lands with the music
+    if (sim.strobe) {
+      const n = Math.floor(bp * 2) - sim.strobe.e0;
+      const on = n >= 0 && n < 8;
+      sim.neg = on && !(n & 1) ? sim.strobe.s : 0;
+      if (!on) sim.strobe = null;
+    } else sim.neg = 0;
+    // blackout: fast in, half a beat out; while held the line fires on every beat (out on the beat, down just after)
+    sim.dark += ((sim.darkHeld ? 1 : 0) - sim.dark) * (1 - Math.exp(-dt * (sim.darkHeld ? 40 : 4 / bl)));
+    if (sim.darkHeld && newBeat) { fire(false, 1.4); fire(true, 1.2, bl / 4); if (b % 4 === 0) flash(true, 1.6); }
+    // riser: 8ths for a bar, then 16ths, out and down in turn, growing over two bars (the drop is in its off())
+    if (sim.rise) {
+      const r = clamp((t - sim.rise.t0) / (bl * 8));
+      if (new16 && (r > 0.5 || !(s16 & 1))) { fire(!!(s16 & 2), 0.4 + 1.0 * r); sim.spark = Math.max(sim.spark, 0.3 + 0.8 * r); }
+      sim.riseV = r;
+    } else sim.riseV *= Math.exp(-dt / 0.12);
 
     // sky transition progress
     if (sim.blend < 1) { sim.blend = Math.min(1, sim.blend + dt / sim.tDur); sim.edge = sim.blend * 1.04 - 0.02; }
@@ -605,9 +632,16 @@ void main() {
       sw.v = sw.from * (1 - ease(u)); if (u >= 1) { sw.rel = -1; sw.v = 0; }
     }
     uni += D * sw.v;
+    // whip: a hard throw of the whole rig that springs back past centre, its extremes landing on the beats, dying over ~3
+    if (sim.whip) {
+      const tau = (t - sim.whip.t0) / bl;
+      uni += sim.whip.amp * Math.exp(-1.1 * tau) * Math.cos(Math.PI * tau);
+      if (tau > 4) sim.whip = null;
+    }
     const k = 1 - Math.exp(-dt * 16);
     sim.uni += (clamp(uni, -40, 40) - sim.uni) * k;
     sim.mir += (clamp(mir, -12, 12) - sim.mir) * k;
+    ARMS.forEach((a, i) => { sim.arm[i] += (+p[a] - sim.arm[i]) * k; });
 
     sim.pulses = sim.pulses.filter(q => t - q.t < (q.down ? TRAVEL_DOWN : TRAVEL_OUT) * 1.9);
     sim.flashes = sim.flashes.filter(f => t - f.t < 1.0);
@@ -638,7 +672,7 @@ void main() {
     gl.uniform1i(pr.u.u_col, 0); gl.uniform1i(pr.u.u_msk, 1); gl.uniform1i(pr.u.u_maps, 2);
     gl.uniform2f(pr.u.u_canvas, W, H); gl.uniform2f(pr.u.u_atlas, m.atlas[0], m.atlas[1]);
     m.tiles.forEach((tl, i) => {
-      const phi = i < m.n_groups ? -(sim.uni + sim.mir * tl.side) * D2R : 0;   // the shaft and what is pinned to it never move
+      const phi = i < m.n_groups ? -angle(tl) * D2R : 0;   // the shaft and what is pinned to it never move
       gl.uniform2f(pr.u.u_org, tl.org[0], tl.org[1]);
       gl.uniform2f(pr.u.u_size, tl.rect[2], tl.rect[3]);
       gl.uniform2f(pr.u.u_atl0, tl.rect[0], tl.rect[1]);
@@ -669,7 +703,7 @@ void main() {
   const COVER = { top: 1, middle: 1, drift: 1 };
   function viewMap(w, h, framing, wall) {
     const m = R.meta, W = m.W, H = m.H, p = P();
-    const zoom = Math.max(1, p.zoom) * (1 + 0.05 * sim.punch + 0.05 * (def.M.punch || 0));
+    const zoom = Math.max(1, p.zoom) * (1 + 0.05 * sim.punch + 0.05 * (def.M.punch || 0) + 0.16 * sim.riseV);
     let s, fold = 0, cy;
     const drift = 0.5 - 0.5 * Math.cos(TAU * ((A0?.beatPos || sim.t * 2) / 64));
     if (COVER[framing]) {
@@ -736,7 +770,7 @@ void main() {
     // carry table: slot 0 static, slot g+1 the inverse rotation of group g (cos phi, sin phi, pivot)
     const carry = BUF.carry; carry.fill(0); carry[0] = 1;
     for (let g = 0; g < m.n_groups; g++) {
-      const tl = m.tiles[g], phi = -(sim.uni + sim.mir * tl.side) * D2R;
+      const tl = m.tiles[g], phi = -angle(tl) * D2R;
       carry.set([Math.cos(phi), Math.sin(phi), tl.c[0], tl.c[1]], (g + 1) * 4);
     }
     gl.uniform4fv(u.u_carry, carry);
@@ -795,7 +829,7 @@ void main() {
     const pc = vivid(m.accents[si], 0.60);
     gl.uniform3fv(u.u_pcol, pc); gl.uniform3fv(u.u_phot, pc.map(v => Math.min(v * 0.35 + 0.65, 1)));
     gl.uniform1f(u.u_spark, sim.spark * (0.5 + 0.7 * E) * p.spark); gl.uniform3fv(u.u_scol, vivid(m.keys[si], 0.80));
-    gl.uniform1f(u.u_vig, 0.30); gl.uniform1f(u.u_left, wall ? 0.28 : 0);
+    gl.uniform1f(u.u_dark, sim.dark); gl.uniform1f(u.u_vig, 0.30 + 0.4 * sim.riseV); gl.uniform1f(u.u_left, wall ? 0.28 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     // finish into the default framebuffer, flipped upright
@@ -805,8 +839,8 @@ void main() {
     gl.useProgram(f.p);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.view.tex); gl.uniform1i(f.u.u_src, 0);
     gl.uniform2f(f.u.u_view, w, h); gl.uniform2f(f.u.u_tex, R.view.w, R.view.h);
-    const shift = p.chroma * (3 * (sim.chopHit > 0.35 ? sim.chopHit : 0) + 5 * (M.chroma || 0) + 3 * sim.surge) * Math.max(0.6, w / 640);
-    gl.uniform1f(f.u.u_shift, shift);
+    const shift = p.chroma * (3 * (sim.chopHit > 0.35 ? sim.chopHit : 0) + 5 * (M.chroma || 0) + 3 * sim.surge + 4 * sim.riseV) * Math.max(0.6, w / 640);
+    gl.uniform1f(f.u.u_shift, shift); gl.uniform1f(f.u.u_neg, sim.neg);
     gl.uniform1f(f.u.u_grain, (0.007 + 0.004 * E) * p.grain);
     gl.uniform1f(f.u.u_seed, Math.floor(sim.t * 60) % 997 * 13.7);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -847,6 +881,7 @@ void main() {
   }
 
   const pct = v => Math.round(v * 100) + '%', deg = v => (v > 0 ? '+' : '') + (+v).toFixed(1) + '°';
+  const ARM = { min: -45, max: 45, step: 1, def: 0, fmt: deg, menu: 'Arms' };   // step 1: a knob at its centre (64/127) lands on 0
   const def = SHOWS.register({
     key: 'powerline',
     name: 'Power Line',
@@ -867,6 +902,16 @@ void main() {
       sweep: { label: 'Sweep', min: 0, max: 40, step: 0.5, def: 0, fmt: v => (+v).toFixed(0) + '°', menu: 'Rig' },
       turn: { label: 'Turn the rig', min: -40, max: 40, step: 0.5, def: 0, fmt: deg, menu: 'Rig' },
       rigBars: { label: 'Rig cycle', options: { 2: 'Rig cycle: 2 bars', 4: 'Rig cycle: 4 bars', 8: 'Rig cycle: 8 bars' }, def: '4', menu: 'Rig' },
+
+      armKnobs: { label: 'MPK knobs play the arms', bool: true, def: true, menu: 'Arms' },
+      capL: { label: 'Cap, left', ...ARM },
+      capR: { label: 'Cap, right', ...ARM },
+      topL: { label: 'Top arm, left', ...ARM },
+      topR: { label: 'Top arm, right', ...ARM },
+      midL: { label: 'Middle arm, left', ...ARM },
+      midR: { label: 'Middle arm, right', ...ARM },
+      lowL: { label: 'Bottom arm, left', ...ARM },
+      lowR: { label: 'Bottom arm, right', ...ARM },
 
       elec: { label: 'Electricity', min: 0, max: 2, step: 0.01, def: 1, fmt: pct, menu: 'Power' },
       onKick: { label: 'Fire out on kicks', bool: true, def: true, menu: 'Power' },
@@ -897,7 +942,18 @@ void main() {
       split: { label: 'Split', short: 'Split', run() { const k = sim.splitN++ % SPLITS.length; sim.split = { t0: sim.t, dur: Math.max(0.35, beatLen() * 2), kind: k, sky: otherSky(6), u: 0 }; } },
       sweep: { label: 'Sweep the rig', short: 'Sweep', run() { Object.assign(sim.sweep, { held: true, t0: sim.t, rel: -1 }); }, off() { const s = sim.sweep; if (!s.held) return; s.held = false; s.rel = sim.t; s.from = s.v; } },
       signs: { label: 'Recolour the signs', short: 'Signs', run() { recolour(); } },
+      whip: { label: 'Whip the rig', short: 'Whip', run(s) { sim.whipDir = -sim.whipDir; sim.whip = { t0: sim.t, amp: sim.whipDir * (14 + 18 * s) }; fire(false, 0.8 + 0.6 * s); } },
+      strobe: { label: 'Negative strobe (one bar)', short: 'Strobe', run(s) { sim.strobe = { e0: Math.floor((sim.bp || 0) * 2), s: 0.6 + 0.4 * s }; flash(true, 1.2 * s); } },
+      dark: { label: 'Blackout (only the power lit)', short: 'Blackout', run(s) { sim.darkHeld = true; fire(false, 1 + 0.6 * s); fire(true, 1 + 0.4 * s); }, off() { sim.darkHeld = false; } },
+      arms: { label: 'Arms back to rest', short: 'Arms rest', run() { for (const a of ARMS) SHOWS.host.set(def, a, 0); } },
+      riser: { label: 'Riser (release to drop)', short: 'Riser', run() { sim.rise = { t0: sim.t }; }, off() { if (!sim.rise) return; const r = sim.riseV; sim.rise = null; surge(0.5 + 0.5 * r); SHOWS.emit('surge', { s: r }); } },
     },
+    pads: {
+      A: ['next', 'out', 'down', 'surge', 'flash', 'chop', 'shatter', 'split'],
+      B: ['prev', 'random', 'sweep', 'signs', 'whip', 'strobe', 'dark', 'riser'],
+    },
+    knobs: ARMS,                       // MPK knobs 1..8, while this show has the floor and armKnobs is on
+    knobsOn: () => def.P.armKnobs,
 
     mods: {
       energy: ['Electricity energy', 'level', 0.6],

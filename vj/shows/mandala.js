@@ -1,4 +1,4 @@
-// XP VJ — Mandala: a live port of pixel-mandala's cascade.html (a pixel temple of waterfalls and water-driven
+// XP VJ — Fountain (key 'mandala', kept so saved sets still load): a live port of pixel-mandala's cascade.html (a pixel temple of waterfalls and water-driven
 // machines on black), laid out wide for the 16:9 stage.
 //
 // The simulation is the original's: every step each spring's water is traced pixel by pixel through a collision
@@ -115,7 +115,7 @@
   const GEM_WING = ['#fff4c8', '#ffd86a', '#ff9a3c', '#3fd6c8', '#2a7ad0'].map(hex);
 
   // live amounts the drawing reads (set once per frame from the knobs, mods and acts)
-  const K = { neon: 1, rain: 1, spray: 1, flare: 0, flow: 1, flicker: 0, shimmer: 1, lake: true, spin: 0, vanish: false, ledges: 'cycle', pal: 'night', palPrev: 'night', palK: 1 };
+  const K = { neon: 1, rain: 1, spray: 1, flare: 0, flow: 1, flicker: 0, shimmer: 1, lake: true, spin: 0, vanish: false, ledges: 'cycle', pal: 'night', palPrev: 'night', palK: 1, strobe: -1, dark: 0 };
 
   // ============================================================
   // SHAPES — every piece of the temple is a shape in its own local coordinates, rasterized each step with a
@@ -350,7 +350,7 @@
       s, seed: o.seed + (s < 0 ? 0 : 3),
       spring: { x: X(o.spring[0]), y: o.spring[1], r: o.spring[2] },
       d2: { x: X(o.d2[0]), y: o.d2[1], r: o.d2[2] },
-      ledges: o.ledges.map(([x, y, hw, period, off]) => ({ x: X(x), y, hw, hh: 3, period, off: s < 0 ? off : off + .5, ph: 1, tgt: 1 })),
+      ledges: o.ledges.map(([x, y, hw, period, off], j) => ({ x: X(x), y, hw, hh: 3, period, off: s < 0 ? off : off + .5, ph: 1, tgt: 1, par: (j + o.seed) & 1 })),
     };
   }));
   const LEDGES = SIDE.flatMap(sd => sd.ledges);
@@ -615,7 +615,7 @@
 
   // ---- hands: solid gloves the water lands on ----------------
   // HAND is the mouse: pressing on anything on an axle takes hold of it to turn it by hand; the chain's buckets run
-  // along their chain. GHOSTS are the desktop's ghost cursors while they are over a Mandala window.
+  // along their chain. GHOSTS are the desktop's ghost cursors while they are over a Fountain window.
   const GLOVE = { o: C.ink, w: C.white, s: hex('#b4bee6'), c: C.purpleEdge, d: C.purpleDk };
   const GHOST_GLOVE = { o: C.ink, w: hex('#d8f4ff'), s: hex('#7fb4d8'), c: hex('#3fb8e0'), d: hex('#1f4fb8') };
   const POINT = [
@@ -731,7 +731,7 @@
   function stepLedges(dt) {
     const mode = K.ledges;
     for (const l of LEDGES) {
-      const tgt = K.vanish ? 0 : mode === 'solid' ? 1 : mode === 'cycle' ? cycle(simT, l.period, l.off, .22, .1) : l.tgt;
+      const tgt = K.vanish ? 0 : K.strobe >= 0 ? (l.par ^ K.strobe) : mode === 'solid' ? 1 : mode === 'cycle' ? cycle(simT, l.period, l.off, .22, .1) : l.tgt;
       l.ph += clamp(tgt - l.ph, -dt / .12, dt / .12);
     }
   }
@@ -1002,7 +1002,7 @@
   }
 
   // particles on top: spray, shed droplets, ripples (purely visual)
-  const SPRAYN = 5000;
+  const SPRAYN = 12000;   // a ring: roomy enough that a geyser's drops aren't recycled by the falls' own spray mid-flight
   const sx = new Float32Array(SPRAYN), sy = new Float32Array(SPRAYN), svx = new Float32Array(SPRAYN), svy = new Float32Array(SPRAYN), slife = new Float32Array(SPRAYN), sbig = new Uint8Array(SPRAYN);
   let sprayHead = 0;
   function drop(x, y, vx, vy, life, big = 0) {
@@ -1010,6 +1010,13 @@
     sx[j] = x; sy[j] = y; svx[j] = vx; svy[j] = vy; slife[j] = life; sbig[j] = big;
   }
   const ripples = [];
+  // geyser: a tall column out of the lake under the great diamond, and a lower one under each wing curtain
+  function geyser(s = 1) {
+    for (const [x, k] of [[CX, 1], [WCUR[0].lip.x, .7], [WCUR[1].lip.x, .7]]) {
+      for (let j = 0; j < 1100 * k * s; j++) { const r = Math.random(); drop(x + (Math.random() + Math.random() - 1) * 9 * (1 + r), POOL - 1, (Math.random() - .5) * 50 * (1.4 - r), -(260 + 400 * Math.sqrt(r)) * k * (.75 + .25 * s), 2 + Math.random() * 1.5, Math.random() < .6); }
+      for (let j = 0; j < 3 && ripples.length < 160; j++) ripples.push({ x, age: j * .15, w: 6 + j * 6 });
+    }
+  }
   const fallSpeed = run => Math.min(330, 40 + run * 9);
   function emit() {
     const ks = K.spray;
@@ -1219,6 +1226,7 @@
     } else O32.set(rainBuf);
     T = O;
     blend(templeBuf);
+    if (K.dark > .01) { const f = 1 - .88 * Math.min(1, K.dark); for (let i = 0; i < N; i += 4) { O[i] *= f; O[i + 1] *= f; O[i + 2] *= f; } }
     T = O;
     drawWater(t);
     drawLake(t);
@@ -1255,7 +1263,7 @@
     for (const f of FLIP) f.w += (f.s < 0 ? 1 : -1) * 4 * s;
   }
   const EVENTS = {
-    spin: e => spinAll(e.s), splash: e => splash(e.s), tip: e => tipAll(e.s), flick: e => flick(e.x, e.y, e.s),
+    spin: e => spinAll(e.s), splash: e => splash(e.s), geyser: e => geyser(e.s), tip: e => tipAll(e.s), flick: e => flick(e.x, e.y, e.s),
     beat: e => ledgesOnBeat(e.n), bar: () => { kickDir = -kickDir; },
     press: e => { HAND.tx = e.x; HAND.ty = e.y; press(); }, release: () => release(),
   };
@@ -1402,7 +1410,7 @@
     pan: () => { const w = 470, u = .5 - .5 * Math.cos((window.AudioEngine?.beatPos ?? now() / 500) / 32 * TAU); return [u * (W - w), 0, w, H]; },
   };
   const CUTS = ['wide', 'temple', 'crown', 'machines', 'left', 'right'];
-  const view = { cut: 'temple', punch: 0 };
+  const view = { cut: 'temple', punch: 0, over: null, until: 0 };   // over: a Cut act's framing, held until `until`
   function frameView(cw, ch, framing, fit, zoom) {
     const key = framing === 'cut' ? view.cut : framing;
     const [fx, fy, fw, fh] = (FOCUS[key] || FOCUS.wide)();
@@ -1429,10 +1437,10 @@
     g.fillText('Filling the springs…', w / 2, h / 2);
   }
 
-  // ---- hands: the mouse over any Mandala window is the glove; ghost cursors over one are gloves too ----
+  // ---- hands: the mouse over any Fountain window is the glove; ghost cursors over one are gloves too ----
   const hand = { on: false, x: 0, y: 0, down: false, seen: 0 };
   const events = [];
-  const live = new Set();   // canvases that drew the Mandala recently: { cv, v, t }
+  const live = new Set();   // canvases that drew the Fountain recently: { cv, v, t }
   function toWorld(cv, cx, cy) {
     const m = cv._mandala; if (!m || now() - m.t > 400) return null;
     const r = cv.getBoundingClientRect(); if (!r.width || !r.height) return null;
@@ -1494,10 +1502,11 @@
   }
 
   // ---- perform ----
-  const act = { flood: 0, choke: false, release: 0, vanish: false, freeze: false, neon: 0, rain: 0, flare: 0 };
+  const act = { flood: 0, choke: false, release: 0, vanish: false, freeze: false, neon: 0, rain: 0, flare: 0, punch: 0, hue: null, hueUntil: 0, palFade: .6, pump: 0, strobe: false, strobePh: -1, dark: false, darkK: 0 };
+  const barMs = () => (AE?.beatLen?.() || .5) * 4000;
   let liveNow = false, acc = 0;
   const AE = window.AudioEngine;
-  if (AE && AE.on) {
+    if (AE && AE.on) {
     AE.on('beat', n => { if (liveNow) events.push({ type: 'beat', n }); });
     AE.on('bar', n => {
       if (!liveNow) return;
@@ -1513,8 +1522,8 @@
   const pct = v => Math.round(v * 100) + '%';
   def = SHOWS.register({
     key: 'mandala',
-    name: 'Mandala',
-    title: 'mandala.scr - Cascade',
+    name: 'Fountain',
+    title: 'fountain.scr - Cascade',
     icon: 'icon-folder-pictures',
     desc: 'A pixel temple of waterfalls: the water turns the machines, the music turns the water',
     hires: true,
@@ -1557,6 +1566,23 @@
       } },
       vanish: { label: 'Dissolve the ledges', short: 'Dissolve', run() { act.vanish = true; }, off() { act.vanish = false; } },
       freeze: { label: 'Freeze the water', short: 'Freeze', run() { act.freeze = true; }, off() { act.freeze = false; } },
+      geyser: { label: 'Geyser: columns of spray out of the lake', short: 'Geyser', run(s = 1) { queue('geyser', .6 + .4 * s); act.flare = Math.max(act.flare, .7); act.punch = Math.max(act.punch, .05 * s); } },
+      hue: { label: 'Hue hit: a different palette for one bar', short: 'Hue', run() {
+        const ks = Object.keys(PALS).filter(k => k !== pal.cur && k !== 'ghost');
+        act.hue = ks[Math.floor(Math.random() * ks.length)]; act.hueUntil = now() + barMs(); act.palFade = .08;
+      } },
+      cut: { label: 'Cut to a close-up for one bar', short: 'Cut', run(s = 1) {
+        const cur = view.over || (P().framing === 'cut' ? view.cut : P().framing), o = CUTS.filter(c => c !== cur && c !== 'wide');
+        view.over = o[Math.floor(Math.random() * o.length)]; view.until = now() + barMs(); act.punch = Math.max(act.punch, .12 * s);
+      } },
+      pump: { label: 'Pump: hold to gate the springs to the kick', short: 'Pump', run(s = 1) { act.pump = .6 + .4 * s; }, off() { act.pump = 0; } },
+      strobe: { label: 'Ledge strobe: hold to flip the ledges in a checker on the 8ths', short: 'Strobe', run() { act.strobe = true; act.strobePh = -1; }, off() { act.strobe = false; } },
+      blackout: { label: 'Blackout: hold to put out the temple, only the water glows', short: 'Blackout', run() { act.dark = true; }, off() { act.dark = false; } },
+    },
+
+    pads: {
+      A: ['spin', 'splash', 'tip', 'neon', 'flare', 'rainup', 'flood', 'drop'],
+      B: ['vanish', 'freeze', 'geyser', 'hue', 'cut', 'pump', 'strobe', 'blackout'],
     },
 
     mods: {
@@ -1575,27 +1601,35 @@
       if (link.mode === 'none') connect();
       const p = P(), m = M();
       dt = Math.min(.1, dt);
-      if (p.pal !== pal.cur) { pal.prev = pal.cur; pal.cur = p.pal in PALS ? p.pal : 'night'; pal.k = 0; }
-      pal.k = Math.min(1, pal.k + dt / .6);
-      act.neon = Math.max(0, act.neon - dt * 2.5); act.rain = Math.max(0, act.rain - dt * 1.2); act.flare = Math.max(0, act.flare - dt * 2);
+      if (act.hue && now() > act.hueUntil) act.hue = null;
+      const want = act.hue || (p.pal in PALS ? p.pal : 'night');   // a Hue hit overrides the saved palette for a bar
+      if (want !== pal.cur) { pal.prev = pal.cur; pal.cur = want; pal.k = 0; }
+      pal.k = Math.min(1, pal.k + dt / act.palFade);
+      if (pal.k >= 1 && !act.hue) act.palFade = .6;
+      if (view.over && now() > view.until) view.over = null;
+      const bp = AE?.beatPos ?? now() / 500, env = (1 - (bp - Math.floor(bp))) ** 3;
+      if (act.strobe) { const ph = Math.floor(bp * 2) & 1; if (ph !== act.strobePh) { act.strobePh = ph; act.flare = Math.max(act.flare, .45); } }
+      act.darkK = clamp(act.darkK + (act.dark ? dt : -dt) / .08, 0, 1);
+      act.neon = Math.max(0, act.neon - dt * 2.5); act.rain = Math.max(0, act.rain - dt * 1.2); act.flare = Math.max(0, act.flare - dt * 2); act.punch = Math.max(0, act.punch - dt * 1.5);
       act.release = Math.max(0, act.release - dt / Math.max(.5, (A?.beatLen?.() || .5) * 4));
-      view.punch = m.punch * .1;
+      view.punch = m.punch * .1 + act.punch;
       if (hand.on && !hand.down && now() - hand.seen > 1500) hand.on = false;   // the mouse went still somewhere else
       if (+p.garden > 0 || SOUND.ctx) soundUpdate();
       if (!act.freeze) acc += dt * p.speed;
       // a tick goes out when the last frame is back (a lost one is given up on after 2 s)
       if (link.busy && now() - link.sentAt > 2000) link.busy = false;
       if (link.busy) return;
-      const flood = act.choke ? 0 : 1 + act.flood * 1.6 + act.release * 2.2;
+      // Pump gates the springs to the kick: near-dry between beats, so the water falls in packets
+      const flood = act.choke ? 0 : (1 + act.flood * 1.6 + act.release * 2.2) * (act.pump ? 1 - act.pump + act.pump * (.04 + 2.4 * env) : 1);
       const K = {
         flow: p.flow * (1 + m.flow * .8) * flood,
-        neon: p.neon * (1 + m.neon) + act.neon,
+        neon: p.neon * (1 + m.neon) + act.neon + act.darkK * 1.5,
         rain: p.rain + act.rain,
         spray: p.spray * (1 + act.release),
         flare: clamp(m.flare * .9 + act.flare, 0, 1),
         flicker: clamp(m.flicker, 0, 1),
         shimmer: 1 + m.shimmer * 3,
-        lake: !!p.lake, spin: m.spin, vanish: act.vanish, ledges: p.ledges,
+        lake: !!p.lake, spin: m.spin, vanish: act.vanish, ledges: p.ledges, strobe: act.strobe ? act.strobePh : -1, dark: act.darkK,
         pal: pal.cur, palPrev: pal.prev, palK: pal.k,
       };
       const msg = { type: 'tick', dt: Math.min(.1, acc), K, hand: { on: hand.on, x: hand.x, y: hand.y }, ghosts: ghostHands(), events: events.splice(0) };
@@ -1606,14 +1640,14 @@
     init(st, w, h, g) { if (g?.canvas) hookCanvas(g.canvas); },
     draw(st, g, w, h) {
       if (!link.frame) return placeholder(g, w, h);
-      const p = P(), v = frameView(w, h, p.framing, p.fit, p.zoom);
+      const p = P(), v = frameView(w, h, view.over || p.framing, p.fit, p.zoom);
       blit(g, w, h, v);
       const cv = g.canvas;
       if (cv) { hookCanvas(cv); const rec = cv._mandala || (cv._mandala = { cv }); rec.v = v; rec.t = now(); live.add(rec); }
     },
 
     wall: {
-      name: 'Mandala',
+      name: 'Fountain',
       draw(g, w, h) {
         if (!link.frame) return placeholder(g, w, h);
         blit(g, w, h, frameView(w, h, 'wide', 1, 1));

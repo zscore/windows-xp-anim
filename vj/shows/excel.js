@@ -115,6 +115,7 @@
   const FX = {
     seed: 0, recalcT: -9, burst: [], errs: [], errT: -9, frozen: false, selT: -9, autoT: -9, autoS: 1,
     fill: null, wipe: null, sheet: null, drift: 0, lastBeat: null, loopT: -9,
+    zoomT: -9, zoomS: 1, sortT: -9, sortK: 0, sortS: 1, shuf: false, shufK: 0, cfT: -9, cfS: 1, bars: false, chart: null, tabsT: -9, tabsD: 0, scroll: null,
   };
   const V = { el: null, url: null, drawT: 0, lastTime: -1, playTry: 0, failed: false, w: 1620, h: 960 };
   const LV = { floor: 0.05, ceil: 0.9, n: 0, cv: null, g: null }; // running levels of a non-dancer source
@@ -147,14 +148,20 @@ uniform float uFgScale, uThresh;
 uniform float uInvert, uTint;
 uniform vec4 uFill;                // source row, rows (start, end] copy it, on
 uniform float uAuto; uniform float uSpec[32];
+uniform vec2 uShuf;                // column shuffle: on, seed
+uniform vec4 uSort;                // sort: seed, beats since press, max row shift, on
+uniform float uCF, uBars;          // colour-scale and data-bar conditional formats
 out vec4 outC;
+vec2 gSo = vec2(0.0);              // this pixel's column's footage offset (shuffle / sort)
+float gWrap = 0.0;                 // wrap the footage vertically while sorted columns are shifted past its ends
 
 float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 
 #define RAMP(T, C, S, N, OUT) { OUT = C[0]; for (int i = 1; i < MAXS; i++) { if (float(i) >= N) break; float sp_ = max(S[i] - S[i - 1], 1e-5); OUT = mix(OUT, C[i], clamp((T - S[i - 1]) / sp_, 0.0, 1.0)); } }
 
 vec2 mapUV(vec2 p) {
-  vec2 q = (p - uOff) / uDisp;
+  vec2 q = (p + gSo - uOff) / uDisp;
+  if (gWrap > 0.5) q.y = fract(q.y);
   if (uLayout > 0.5) {
     float i = floor(q.x);
     q.x = fract(q.x);
@@ -201,6 +208,13 @@ void main() {
   vec2 bx = vec2(lut.r, lut.g);
   vec2 by = vec2(row * uRowH, row * uRowH + uRowH);
   vec2 cid = vec2(ci, row);
+  // Shuffle: about half the columns show footage a few columns away, re-dealt every 16th.
+  if (uShuf.x > 0.5 && hash21(vec2(ci, floor(uSix) + uShuf.y)) < 0.55)
+    gSo.x = floor((hash21(vec2(ci * 1.3, floor(uSix) * 2.1 + uShuf.y)) - 0.5) * 12.0 + 0.5) * uAvgW;
+  // Sort: every column slides by whole rows, then they settle left to right in six groups, one per 16th.
+  if (uSort.w > 0.5 && uSort.y * 4.0 < floor(ci / max(uCols, 1.0) * 6.0) + 1.0) {
+    gSo.y = floor((hash21(vec2(ci, uSort.x)) - 0.5) * 2.0 * uSort.z + 0.5) * uRowH; gWrap = 1.0;
+  }
   // Fill Down: rows in (start, end] show the source row's footage.
   bool filled = uFill.w > 0.5 && row > uFill.y && row <= uFill.z;
   float dy = filled ? (uFill.x - row) * uRowH : 0.0;
@@ -249,6 +263,19 @@ void main() {
     if (lv < b) { float t = 0.55 + 0.45 * lv; if (uSep > 0.5) RAMP(t, uFgC, uFgS, uFgN, bar) else RAMP(t, uBgC, uBgS, uBgN, bar) }
     else { RAMP(0.06 + 0.05 * hash21(cid), uBgC, uBgS, uBgN, bar) }
     col = mix(col, bar, uAuto * (fg ? 0.75 : 1.0));
+  }
+
+  // Conditional formatting: a red-yellow-green colour scale on the cell's level.
+  if (uCF > 0.001) {
+    vec3 cs = pl < 0.5 ? mix(vec3(0.973, 0.412, 0.42), vec3(1.0, 0.922, 0.518), pl * 2.0) : mix(vec3(1.0, 0.922, 0.518), vec3(0.388, 0.745, 0.482), pl * 2.0 - 1.0);
+    col = mix(col, cs, uCF);
+  }
+  // Data bars: each cell a white cell with a gradient bar as long as its level (room blue, figure orange), pumped by the bass.
+  if (uBars > 0.5) {
+    float fx = (ip.x - bx.x) / max(bx.y - bx.x, 1.0), len = clamp(pl * (0.75 + uBass * 0.45), 0.05, 1.0);
+    bool edge = ip.y - by.x < 1.5 || by.y - ip.y < 1.5;
+    vec3 bc = fg ? vec3(1.0, 0.714, 0.157) : vec3(0.388, 0.557, 0.776);
+    col = (fx < len && !edge) ? mix(bc, vec3(1.0), fx / len * 0.75) : vec3(1.0);
   }
 
   // Static: each cell holds its state for its own number of 16ths from its own phase, so the field shimmers on the grid without pulsing.
@@ -366,6 +393,20 @@ void main() {
       fill: { label: 'Fill Down', short: 'Fill Down', run(s) { FX.fill = { t0: clock(), v: 0.15 + Math.random() * 0.45, s }; } },
       autosum: { label: 'AutoSum', short: 'AutoSum', run(s) { FX.autoT = clock(); FX.autoS = 0.5 + 0.5 * s; FX.autoK = Math.random() * 1e6 | 0; } },
       freeze: { label: 'Freeze Panes', short: 'Freeze', run() { FX.frozen = true; FX.freezeAt = [0.3 + Math.random() * 0.4, 0.3 + Math.random() * 0.4]; }, off() { FX.frozen = false; } },
+      // Act effects live in FX only: def.P is the user's saved settings.
+      zoom: { label: 'Zoom punch', short: 'Zoom 200%', run(s) { FX.zoomT = clock(); FX.zoomS = 0.4 + 0.6 * s; } },
+      sort: { label: 'Sort A to Z', short: 'Sort A-Z', run(s) { FX.sortT = clock(); FX.sortK = Math.random() * 97; FX.sortS = 0.3 + 0.7 * s; } },
+      shuf: { label: 'Shuffle columns (hold)', short: 'Shuffle', run() { FX.shuf = true; FX.shufK = Math.random() * 97; }, off() { FX.shuf = false; } },
+      cf: { label: 'Conditional formatting: colour scale', short: 'Cond. Fmt', run(s) { FX.cfT = clock(); FX.cfS = 0.6 + 0.4 * s; } },
+      bars: { label: 'Data bars (hold)', short: 'Data Bars', run() { FX.bars = true; }, off() { FX.bars = false; } },
+      div0: { label: '#DIV/0! cascade', short: '#DIV/0!', run(s) { div0(s); } },
+      chart: { label: 'Chart pop-up (hold)', short: 'Chart', run(s) { const r = Math.random; FX.chart = { t0: clock(), u: 0.1 + r() * 0.8, v: 0.1 + r() * 0.8, title: pick(r, CHART_TITLES), val: new Float32Array(16) }; }, off() { FX.chart = null; } },
+      tabs: { label: 'Sheet tab flip', short: 'Tab Flip', run(s) { FX.tabsT = clock(); FX.tabsD = beatLen() * (1 + Math.round(s * 4) / 4); } },
+      scroll: { label: 'Scroll right (hold)', short: 'Scroll ->', run(s) { FX.scroll = { t0: clock(), k: 1 + Math.round(2 * s) }; }, off() { FX.scroll = null; } },
+    },
+    pads: {
+      A: ['recalc', 'ref', 'next', 'selall', 'fill', 'autosum', 'freeze', 'zoom'],
+      B: ['sort', 'shuf', 'cf', 'bars', 'div0', 'chart', 'tabs', 'scroll'],
     },
     mods: {
       punch: ['Contrast punch', 'kick', 0.6],
@@ -400,6 +441,23 @@ void main() {
     for (let i = 0; i < n; i++) FX.errs.push({ u: r(), v: r(), t0: t + r() * 0.3 * (i / n), life: (0.9 + r() * 1.4) * beatLen() + 0.2, w: pick(r, ERRORS), bad: r() < 0.3, hash: r() < 0.12 });
     if (FX.errs.length > 220) FX.errs.splice(0, FX.errs.length - 220);
   }
+  // #DIV/0! cascade: a few columns fill top to bottom on 64ths, each column dropping in on its own 16th.
+  function div0(s = 1) {
+    const t = clock(), r = Math.random, bl = beatLen(), nc = Math.round(3 + 6 * s);
+    FX.errT = t; FX.errS = 0.5 + 0.5 * s;
+    for (let c = 0; c < nc; c++) {
+      const u = r(), t1 = t + Math.floor(r() * 4) * bl / 4;
+      for (let i = 0; i < 24; i++) FX.errs.push({ u, v: i / 24, t0: t1 + i * bl / 16, life: bl * 1.2, w: '#DIV/0!', bad: true, hash: false });
+    }
+    if (FX.errs.length > 440) FX.errs.splice(0, FX.errs.length - 440);
+  }
+  const CHART_TITLES = ['Q4 KICK REPORT', '=SUM(BASS)', 'Sales by Band', 'Chart1', 'FY26 FORECAST', 'Bass vs. Treble', 'YOY GROWTH', 'Untitled Chart'];
+  // Zoom punch steps back down Excel's zoom presets on the 16ths (cells and footage both).
+  const zoomF = now => { const e = (now - FX.zoomT) / beatLen(); return e < 0 || e >= 1 ? 1 : 1 + FX.zoomS * [1, 0.5, 0.25, 0.1][Math.floor(e * 4)]; };
+  // Tab flip: a different sheet each 16th for a beat or two, then back to the chosen one.
+  const sheetKey = now => { const e = now - FX.tabsT; if (e < 0 || e >= FX.tabsD) return P.sheet; return SHEET_KEYS[(SHEET_KEYS.indexOf(P.sheet) + 1 + Math.floor(e / (beatLen() / 4))) % SHEET_KEYS.length]; };
+  // Scroll: k columns further right every 16th while held.
+  const scrollN = now => (FX.scroll ? (Math.floor((now - FX.scroll.t0) / (beatLen() / 4)) + 1) * FX.scroll.k : 0);
   SH.on('strike', s => refBurst(typeof s === 'number' ? clamp(s, 0.3, 1) : 1));
 
   // ---------- per-frame (once, shared by all windows) ----------
@@ -427,6 +485,10 @@ void main() {
         const v = Math.min(1, Math.max(imp, b ? b[i] * 1.15 : 0, band * (0.85 + 0.3 * Math.sin(i * 2.3 + now * 3) ** 2)));
         F.spec[i] += (v - F.spec[i]) * 0.5;
       }
+    }
+    if (FX.chart) { // columns follow the spectrum, with a beat-locked fallback so the chart dances in silence too
+      const b = A.logBands ? A.logBands(16) : null, bp = A.beatPos || 0, r = mulberry(Math.floor(bp) * 31 + 7), dec = Math.exp(-(bp % 1) * 1.5);
+      for (let i = 0; i < 16; i++) { const v = Math.max(b ? Math.sqrt(b[i]) : 0, (0.35 + 0.6 * r()) * dec); FX.chart.val[i] += (v - FX.chart.val[i]) * 0.35; }
     }
     pickSource();
     upload();
@@ -489,7 +551,7 @@ void main() {
   // ---------- per-window layout: chrome metrics + the column/row grid ----------
   const JIT = (() => { const r = mulberry(7), a = []; for (let i = 0; i < 256; i++) a.push(1 - 0.62 + r() * 0.62 * 2); return a; })();
   function layout(st, w, h) {
-    const chrome = !!P.chrome, cols = Math.round(P.cols);
+    const chrome = !!P.chrome, cols = Math.round(P.cols / zoomF(clock()));
     const sig = `${w}x${h}|${chrome}|${cols}`;
     if (st.sig === sig) return st.L;
     st.sig = sig;
@@ -524,8 +586,8 @@ void main() {
     if (!V.el) ensureVideo();
     frameUpdate(A, x);
     const L = layout(st, w, h);
-    const sheet = SHEETS[P.sheet] || SHEETS.bliss;
     const now = clock(), bl = beatLen(), bp = A.beatPos || 0;
+    const sheet = SHEETS[sheetKey(now)] || SHEETS.bliss;
     g.save();
     if (!F.hasFrame) placeholder(g, L, now);
     else {
@@ -539,6 +601,7 @@ void main() {
       textCells(g, L, sheet, bp, now);
       errorCells(g, L, now);
       selection(g, L, act, now, bl, A);
+      drawChart(g, L, now);
     }
     if (FX.frozen) freezeLines(g, L);
     g.restore();
@@ -562,12 +625,12 @@ void main() {
     const sep = !F.ext && P.sep && !!sheet.fg;
     f1('uTiles', F.tiles); f1('uSep', sep ? 1 : 0); f1('uInset', F.tiles > 1 ? 1.5 / F.srcW : 0.5 / F.srcW);
     // footage placement
-    const srcA = F.srcW / F.srcH, zoom = P.zoom * (1 + (M.zoom || 0) * 0.25);
+    const srcA = F.srcW / F.srcH, zoom = P.zoom * (1 + (M.zoom || 0) * 0.25) * zoomF(now);
     // cover is one big tile wrapped with mirroring, so Drift can scroll it without a seam
     const lay = P.layout === 'repeat' ? 1 : 2;
     let dh, dw, ox, oy;
     if (P.layout === 'cover') dh = Math.max(L.sh, L.sw / srcA) * zoom; else dh = L.sh * zoom;
-    dw = dh * srcA; ox = L.sw / 2 - dw / 2 - FX.drift * dw;
+    dw = dh * srcA; ox = L.sw / 2 - dw / 2 - FX.drift * dw - scrollN(now) * L.avgW;
     if (lay === 1) ox -= Math.floor(ox / dw) * dw; else ox -= Math.floor(ox / (2 * dw)) * 2 * dw;
     oy = (L.sh - dh) * (0.5 + 0.5 * P.pan);
     gl.uniform2f(U.uDisp, dw, dh); gl.uniform2f(U.uOff, ox, oy);
@@ -602,6 +665,12 @@ void main() {
     gl.uniform4f(U.uFill, fd ? fd.src : 0, fd ? fd.a : 0, fd ? fd.b : 0, fd ? 1 : 0);
     f1('uAuto', autoAmt(now, bl));
     gl.uniform1fv(U.uSpec, F.spec);
+    if (U.uShuf) gl.uniform2f(U.uShuf, FX.shuf ? 1 : 0, FX.shufK);
+    const se2 = (now - FX.sortT) / bl;
+    if (U.uSort) gl.uniform4f(U.uSort, FX.sortK, se2, Math.max(2, L.nrows * 0.5 * FX.sortS), se2 >= 0 && se2 < 1.5 ? 1 : 0);
+    const ce = (now - FX.cfT) / bl;
+    f1('uCF', ce >= 0 && ce < 2 ? (1 - Math.floor(ce * 4) / 8) * FX.cfS : 0); // steps down on the 16ths
+    f1('uBars', FX.bars ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return true;
   }
@@ -736,6 +805,41 @@ void main() {
       g.strokeRect(L.sx + 1, L.sy + 1, L.sw - 2, L.sh - 2); g.restore();
     }
   }
+  // An Excel 2003 chart object: grey plot area, 9999FF / 993366 series, legend and selection handles; pops in with an overshoot.
+  function drawChart(g, L, now) {
+    const c = FX.chart; if (!c || L.sw < 80 || L.sh < 50) return;
+    const cw = Math.round(clamp(L.sw * 0.46, 120, 560)), ch = Math.round(Math.min(cw * 0.62, L.sh - 8));
+    const x = Math.round(L.sx + c.u * (L.sw - cw)), y = Math.round(L.sy + c.v * (L.sh - ch));
+    const e = clamp((now - c.t0) / 0.16) - 1, sc = 1 + 2.70158 * e ** 3 + 1.70158 * e ** 2;
+    g.save(); g.translate(x + cw / 2, y + ch / 2); g.scale(sc, sc); g.translate(-cw / 2, -ch / 2);
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(4, 4, cw, ch);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch); g.strokeStyle = '#000'; g.lineWidth = 1; g.strokeRect(0.5, 0.5, cw - 1, ch - 1);
+    const f = Math.max(7, Math.round(cw / 28)), lgW = Math.round(f * 6.4), px = Math.round(f * 2.4), py = Math.round(f * 2.6);
+    const pw = cw - px - lgW - f, ph = ch - py - Math.round(f * 2), cols = ['#9999FF', '#993366'];
+    g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#000'; g.font = `bold ${Math.round(f * 1.2)}px Arial, sans-serif`;
+    g.fillText(c.title, cw / 2, f * 1.3);
+    g.fillStyle = '#C0C0C0'; g.fillRect(px, py, pw, ph);
+    g.fillStyle = '#000'; g.font = `${f}px Arial, sans-serif`; g.textAlign = 'right';
+    for (let i = 0; i <= 4; i++) { const yy = Math.round(py + ph - ph * i / 4); g.fillRect(px, yy, pw, 1); g.fillText(String(i * 25), px - 3, yy); }
+    const n = 8, slot = pw / n, bw = Math.ceil(slot * 0.34);
+    for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) {
+      const bh = Math.round(ph * clamp(c.val[i * 2 + j])), bx = Math.round(px + slot * i + slot * 0.16 + j * bw);
+      g.fillStyle = cols[j]; g.fillRect(bx, py + ph - bh, bw, bh); g.strokeRect(bx + 0.5, py + ph - bh + 0.5, bw - 1, bh);
+    }
+    g.strokeStyle = '#808080'; g.strokeRect(px + 0.5, py + 0.5, pw - 1, ph - 1);
+    g.fillStyle = '#000'; g.textAlign = 'center';
+    for (let i = 0; i < n; i++) g.fillText(String(i + 1), px + slot * (i + 0.5), py + ph + f * 0.9);
+    const lx = px + pw + Math.round(f * 0.6), ly = Math.round(py + ph / 2 - f * 1.6);
+    g.strokeStyle = '#000'; g.strokeRect(lx + 0.5, ly + 0.5, lgW - f * 0.2, f * 3.2); g.textAlign = 'left';
+    for (let j = 0; j < 2; j++) {
+      const sy = ly + f * (0.6 + j * 1.4);
+      g.fillStyle = cols[j]; g.fillRect(lx + f * 0.4, sy, f * 0.8, f * 0.8); g.strokeRect(lx + f * 0.4 + 0.5, sy + 0.5, f * 0.8, f * 0.8);
+      g.fillStyle = '#000'; g.fillText('Series' + (j + 1), lx + f * 1.5, sy + f * 0.45);
+    }
+    const hs = Math.max(4, Math.round(5 * L.k)); g.fillStyle = '#000';
+    for (const [hx, hy] of [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]) g.fillRect(Math.round(hx * cw - hs / 2), Math.round(hy * ch - hs / 2), hs, hs);
+    g.restore();
+  }
   function freezeLines(g, L) {
     const [u, v] = FX.freezeAt || [0.4, 0.4], c = Math.floor(u * L.ncols), r = Math.floor(v * L.nrows);
     const x = L.sx + L.edges[c], y = L.sy + r * L.rowH;
@@ -800,7 +904,7 @@ void main() {
       for (let c = 0; c <= L.ncols; c++) g.fillRect(L.sx + L.edges[c] - 1, y + 2, 1, hh - 3);
       g.fillStyle = '#000'; g.textAlign = 'center'; g.font = `${f}px Arial, sans-serif`;
       for (let c = 0; c < L.ncols; c++) {
-        const a = L.edges[c], b = L.edges[c + 1], nm = colName(c);
+        const a = L.edges[c], b = L.edges[c + 1], nm = colName(c + scrollN(now));
         if (b - a >= f * 0.55 * nm.length) g.fillText(nm, L.sx + (a + b) / 2, y + hh / 2 + 0.5);
       }
       g.restore();
@@ -839,7 +943,8 @@ void main() {
       const sl = Math.round(6 * k), tf = Math.max(9, Math.round(f * 0.95));
       const tabsArr = SHEET_KEYS.map(key => ({ key, name: SHEETS[key].name }));
       const xs = []; let xx = x;
-      for (const t of tabsArr) { g.font = `${t.key === P.sheet ? 'bold ' : ''}${tf}px Arial, sans-serif`; const tw0 = g.measureText(t.name).width + 16 * k; xs.push([xx, tw0]); xx += tw0 + sl * 0.2; }
+      const sk = sheetKey(now);
+      for (const t of tabsArr) { g.font = `${t.key === sk ? 'bold ' : ''}${tf}px Arial, sans-serif`; const tw0 = g.measureText(t.name).width + 16 * k; xs.push([xx, tw0]); xx += tw0 + sl * 0.2; }
       const drawTab = (i, active) => {
         const [tx, twid] = xs[i], t = tabsArr[i];
         g.beginPath(); g.moveTo(tx - sl / 2, y); g.lineTo(tx + sl / 2, y + th - 2); g.lineTo(tx + twid - sl / 2, y + th - 2); g.lineTo(tx + twid + sl / 2, y); g.closePath();
@@ -849,7 +954,7 @@ void main() {
         g.fillStyle = '#000'; g.font = `${active ? 'bold ' : ''}${tf}px Arial, sans-serif`; g.textAlign = 'center';
         g.fillText(t.name, tx + twid / 2, y + th / 2);
       };
-      const ai = Math.max(0, SHEET_KEYS.indexOf(P.sheet));
+      const ai = Math.max(0, SHEET_KEYS.indexOf(sk));
       for (let i = tabsArr.length - 1; i >= 0; i--) if (i !== ai) drawTab(i, false);
       drawTab(ai, true);
       g.restore();
@@ -867,6 +972,11 @@ void main() {
       else if (FX.frozen) msg = 'Freeze Panes';
       else if (autoAmt(now, bl) > 0.05) msg = 'Select destination and press ENTER or choose Paste';
       else if (FX.wipe) msg = 'Opening ' + sheet.name + '...';
+      else if (zoomF(now) > 1) msg = `Zoom: ${Math.round(zoomF(now) * 100)}%`;
+      else if (now - FX.sortT < bl * 1.5) msg = 'Sorting...';
+      else if (FX.chart) msg = 'Chart Wizard - Step 1 of 4 - Chart Type';
+      else if (FX.bars) msg = 'Conditional Formatting: Data Bars';
+      else if (FX.shuf) msg = 'Cut cells: select destination and press ENTER';
       g.fillStyle = '#000'; g.font = `${f}px Tahoma, Arial, sans-serif`; g.textAlign = 'left';
       g.fillText(msg, Math.round(6 * k), y + sh / 2 + 0.5);
       // panels on the right: Sum=, NUM

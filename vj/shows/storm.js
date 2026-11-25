@@ -35,7 +35,15 @@
   };
   const abgr = hex => { const n = parseInt(hex.slice(1), 16); return ((255 << 24) | ((n & 255) << 16) | (n & 0xff00) | (n >> 16)) >>> 0; };
   const COL = {}; for (const k in SCHEMES) COL[k] = [abgr(SCHEMES[k][1]), abgr(SCHEMES[k][2])];
-  const colours = (P, flip) => { const c = COL[P.scheme] || COL.mono; return (!!P.inv !== !!flip) ? [c[1], c[0]] : c; };
+  const SKEYS = Object.keys(SCHEMES);
+  // X: what the pad acts change while they run. Kept apart from def.P (the user's saved settings) so a hold can just let go.
+  const X = { stut: false, dark: false, freeze: false, pal: false, palBase: 0, woUntil: 0, seq: [] };
+  let AE = null;   // the audio engine, picked up in tick()
+  const beatLen = () => { try { return (AE && AE.beatLen && AE.beatLen()) || 0.5; } catch (e) { return 0.5; } };
+  const beatPos = () => (AE && AE.beatPos != null ? AE.beatPos : now() / 1000 / beatLen());
+  // palette hold steps through the schemes on 8th notes, starting from the one after the user's
+  const schemeOf = P => (X.pal ? SKEYS[(X.palBase + Math.floor(beatPos() * 2)) % SKEYS.length] : P.scheme);
+  const colours = (P, flip) => { const c = COL[schemeOf(P)] || COL.mono; return (!!P.inv !== !!flip) ? [c[1], c[0]] : c; };
 
   // ------------------------------------------------------------------ discs --
   // Stamp shapes by half-pixel radius: 0 dot, 1 plus, 1.5 3×3, 2 the python r=2 disc, ...
@@ -244,17 +252,21 @@
   const live = new Set();          // window states drawn recently
   let wallSc = null, wallSeen = -1e9;
   let def = null;
+  // sequenced acts: f runs sec seconds from now (checked once per frame, so good to about a frame)
+  const later = (sec, f) => X.seq.push({ at: now() + sec * 1000, f });
   function tick(A, dt) {
     const t = now();
     if (t - G.last < 4) return;
     G.last = t; G.t = t;
+    if (A) AE = A;
+    for (let i = X.seq.length - 1; i >= 0; i--) if (X.seq[i].at <= t) { const q = X.seq[i]; X.seq.splice(i, 1); try { q.f(); } catch (e) { console.error(e); } }
     const e = A && A.env ? A.env : { kick: 0, snare: 0, hat: 0 };
     if (e.kick > G.pk + 0.18) { G.kick++; G.kickS = e.kick; }
     if (e.snare > G.ps + 0.18) G.snare++;
     if (e.hat > G.ph + 0.15) G.hat++;
     G.pk = e.kick; G.ps = e.snare; G.ph = e.hat;
     dt = clamp(dt || 1 / 60, 0, 0.1);
-    G.wo = G.woOn ? Math.min(1, G.wo + dt * 6) : Math.max(0, G.wo - dt * 1.3);
+    G.wo = G.woOn || t < X.woUntil ? Math.min(1, G.wo + dt * 6) : Math.max(0, G.wo - dt * 1.3);
     for (const st of live) if (t - st.seen > 1000) live.delete(st);
   }
   const scenes = () => { const out = []; for (const st of live) if (st.sc) out.push(st.sc); if (wallSc && now() - wallSeen < 1000) out.push(wallSc); return out; };
@@ -269,7 +281,7 @@
       id: sceneId++, W, H, n, wall, oc, og, img, buf: new Uint32Array(img.data.buffer),
       lumT: new Float32Array(n).fill(-1e9), disT: new Float32Array(n),
       mark: new Uint32Array(n), tmp: new Int32Array(n), rowCnt: new Int32Array(H + 1), cur: new Int32Array(H + 1), gen: 0,
-      t: 0, strikes: [], queue: [], inv: [], pend: [], 
+      t: 0, bt: 0, strikes: [], queue: [], inv: [], pend: [], 
       gy: -1, gb: null, life: null, gyC: -1, cw: 0, ch: 0, S: null, D: null, Gl: null, A: null, glowMax: 0,
       clouds: [], ckey: '', kc: G.kick, sn: G.snare, nextAuto: U(0.6, 2), nextRoll: 0, sparkT: 0,
       rowThr: null, N1: null, N2: null, churn: R() * 50, drift: 0,
@@ -342,7 +354,8 @@
     let on = true, t = sc.t;
     for (const r of runs) { if (on) sc.inv.push(t, t + r / 30); t += r / 30; on = !on; }
   }
-  function spawn(sc, P, s = 1, style) {
+  // fx (0..1, optional) puts the bolt at that fraction across the sky instead of under a random cloud
+  function spawn(sc, P, s = 1, style, fx) {
     let falling = 0; for (const k of sc.strikes) if (k.front < sc.H) falling++;
     if (falling > 14) return;
     if (sc.strikes.length > 40) sc.strikes.shift();
@@ -350,7 +363,12 @@
     let bx, by;
     const cs = sc.clouds;
     const lo = sc.wall ? 0.24 : 0.06;
-    if (cs.length) {
+    if (fx != null) {
+      bx = W * (lo + (0.94 - lo) * clamp(fx));
+      const c = cs.length ? cs.reduce((a, b) => (Math.abs(b.x - bx) < Math.abs(a.x - bx) ? b : a)) : null;
+      by = c ? clamp(c.base - U(0, 0.4) * (c.base - Math.max(0, c.top)), 0, gy * 0.7) : U(0, gy * 0.12);
+      flashAt(sc, bx, by, (c ? c.R : W * 0.06) * U(1.4, 2.2), 2.0);
+    } else if (cs.length) {
       const vis = cs.filter(c => c.x > W * lo && c.x < W * 0.94);
       const c = (vis.length ? vis : cs)[Math.floor(R() * (vis.length || cs.length))];
       bx = clamp(c.x + U(-0.4, 0.4) * c.bw, W * lo, W * 0.94);
@@ -370,21 +388,22 @@
     k.rev = 0; k.last = sc.t; k.front = by; k.speed = sc.H * 30 / U(4, 9) * (sc.H < 250 ? 0.7 : 1); k.hit = false; k.s = s;
     sc.strikes.push(k);
   }
-  const spawnAll = (s, n = 1, spread = 0, style) => {
+  const spawnAll = (s, n = 1, spread = 0, style, fx) => {
     if (!def) return;
     for (const sc of scenes()) for (let i = 0; i < n; i++) {
-      if (i === 0 && !spread) spawn(sc, def.P, s, style); else sc.queue.push({ at: sc.t + (spread ? U(0, spread) : 0), s, style });
+      if (i === 0 && !spread) spawn(sc, def.P, s, style, fx); else sc.queue.push({ at: sc.t + (spread ? U(0, spread) : 0), s, style, fx });
     }
   };
 
   // ----- per-frame step -----
   function update(sc, P, M, dt) {
     sc.t += dt;
-    const t = sc.t;
+    if (!X.freeze) sc.bt += dt;   // the bolts' own clock: frozen, nothing fades (or gets dropped) until release
+    const t = sc.t, bt = sc.bt;
     layout(sc, P);
     const busy = sc.wall ? 0.6 : 1;
     // music
-    if (sc.kc !== G.kick) { sc.kc = G.kick; if (R() < P.kick * (0.5 + 0.5 * G.kickS) * busy) spawn(sc, P, 0.7 + 0.3 * G.kickS); }
+    if (sc.kc !== G.kick) { sc.kc = G.kick; if (X.dark || R() < P.kick * (0.5 + 0.5 * G.kickS) * busy) spawn(sc, P, 0.7 + 0.3 * G.kickS); }
     if (sc.sn !== G.snare) { sc.sn = G.snare; if (sc.clouds.length && R() < P.sheet * 0.8) { const c = sc.clouds[Math.floor(R() * sc.clouds.length)]; flashAt(sc, c.x + U(-0.5, 0.5) * c.bw, (c.top + c.base) / 2, c.R * U(1.2, 2.2), U(0.9, 1.6)); } }
     // auto strikes: exponential gaps, with the odd quick double/triple tap
     if (P.rate > 0 && t >= sc.nextAuto) {
@@ -393,21 +412,21 @@
       sc.nextAuto = t + (R() < 0.3 ? U(0.08, 0.22) : -Math.log(1 - R()) * mean + 0.35);
     } else if (P.rate <= 0) sc.nextAuto = t + 0.5;
     if (G.rolling && t >= sc.nextRoll) { spawn(sc, P, U(0.6, 1)); sc.nextRoll = t + U(0.07, 0.3); }
-    for (let i = sc.queue.length - 1; i >= 0; i--) if (sc.queue[i].at <= t) { const q = sc.queue[i]; sc.queue.splice(i, 1); spawn(sc, P, q.s, q.style); }
+    for (let i = sc.queue.length - 1; i >= 0; i--) if (sc.queue[i].at <= t) { const q = sc.queue[i]; sc.queue.splice(i, 1); spawn(sc, P, q.s, q.style, q.fx); }
     // random sheet flashes in the cloud
     if (sc.clouds.length && R() < P.sheet * 1.1 * dt) { const c = sc.clouds[Math.floor(R() * sc.clouds.length)]; flashAt(sc, c.x + U(-0.5, 0.5) * c.bw, c.base - U(0.2, 0.7) * (c.base - c.top), c.R * U(1.1, 2), U(1, 1.8)); }
     // advance the fronts
     const gy = sc.gy, H = sc.H, lumT = sc.lumT;
     for (let k = sc.strikes.length - 1; k >= 0; k--) {
       const s = sc.strikes[k];
-      if (s.front >= H) { if (t - s.last > P.fade + 0.05) sc.strikes.splice(k, 1); continue; }   // fully revealed: kept until it has faded
+      if (s.front >= H) { if (bt - s.last > P.fade + 0.05) sc.strikes.splice(k, 1); continue; }   // fully revealed: kept until it has faded
       const y0 = Math.max(0, s.front | 0);
       s.front = Math.min(H, s.front + s.speed * dt);
       const y1 = Math.min(H, s.front | 0);
       if (y1 > y0) {
         const a = s.rs[y0], b = s.rs[y1], px = s.px;
-        for (let j = a; j < b; j++) lumT[px[j]] = t;
-        s.rev = b; if (b > a) s.last = t;
+        for (let j = a; j < b; j++) lumT[px[j]] = bt;
+        s.rev = b; if (b > a) s.last = bt;
       }
       if (!s.hit && R() < (1 - Math.pow(0.88, dt * 30)) * P.strobe) strobe(sc, false, P);
       if (!s.hit && s.front >= gy) { s.hit = true; s.speed = Math.max(1, H - gy) * 30 / U(7, 16); strobe(sc, true, P, s.s); }
@@ -503,6 +522,7 @@
         }
         Al[j] = a;
         if (hasGlow) { const gv = Gl[j]; if (gv > 0.01) d += Math.min(gv, 1) * (0.12 + 0.88 * a) * 0.7; }
+        if (X.dark) d = hasGlow ? Math.min(Gl[j], 1) * (0.12 + 0.88 * a) * 0.7 : 0;   // no static, no cloud: only flashes and bolts
         if (wo > 0) d += (1 - d) * wo * (0.75 + 0.25 * a);
         D[j] = d > 1 ? 1 : d;
       }
@@ -515,6 +535,7 @@
     density(sc, P, M, dt);
     const W = sc.W, H = sc.H, gy = sc.gy, buf = sc.buf, lumT = sc.lumT, disT = sc.disT;
     let flip = false; for (let k = 0; k < sc.inv.length; k += 2) if (sc.t >= sc.inv[k] && sc.t < sc.inv[k + 1]) flip = true;
+    if (X.stut && (Math.floor(beatPos() * 4) & 1)) flip = !flip;   // 16th-note polarity gate
     const [INK, PAP] = colours(P, flip);
     // static: xorshift reseeded per static frame, so it rerolls at the static rate
     let s = (Math.imul(sc.id, 0x9e3779b1) ^ Math.imul(Math.floor(sc.t * P.sfps) + 1, 0x85ebca6b)) | 1;
@@ -538,7 +559,7 @@
     // beats its fixed dissolve threshold; first the 3×3 black clearance around every lit pixel, then the lit pixels.
     if (sc.strikes.length) {
       const fade = Math.max(0.05, P.fade), fl = 1 - 0.75 * clamp(M.flicker || 0);
-      const c0 = sc.t - fade, c1 = fade * fl, lo = W + 1, hi = sc.n - W - 1;
+      const c0 = sc.bt - fade, c1 = fade * fl, lo = W + 1, hi = sc.n - W - 1;
       if (P.halo) for (const k of sc.strikes) {
         const px = k.px;
         for (let j = 0, e = k.rev; j < e; j++) {
@@ -721,6 +742,51 @@
       invert: { label: 'Strobe invert', short: 'Strobe', run(s = 1) { if (def) for (const sc of scenes()) strobe(sc, true, { strobe: 1 }, Math.max(0.4, s)); } },
       roll:   { label: 'Rolling thunder', short: 'Rolling', run() { G.rolling = true; }, off() { G.rolling = false; } },
       white:  { label: 'Whiteout', short: 'Whiteout', run() { G.woOn = true; }, off() { G.woOn = false; } },
+      // ---- pad acts: sequences are spaced in beats from the press (the player is the downbeat) ----
+      sweep:  { label: 'Strike sweep', short: 'Sweep', run(s = 1) {   // 8 bolts marching across the sky on 16ths, alternating direction
+        const bl = beatLen() / 4, n = 4 + Math.round(4 * s), dir = (X.swDir = !X.swDir);
+        for (let i = 0; i < n; i++) later(i * bl, () => spawnAll(0.6 + 0.4 * s, 1, 0, 'walk', dir ? i / (n - 1) : 1 - i / (n - 1)));
+      } },
+      stutter: { label: 'Polarity stutter', short: 'Stutter', run() { X.stut = true; }, off() { X.stut = false; } },
+      dark:   { label: 'Blackout (bolts only)', short: 'Blackout', run() { X.dark = true; }, off() { X.dark = false; } },
+      freeze: { label: 'Freeze bolts', short: 'Freeze', run() { X.freeze = true; spawnAll(1); }, off() { X.freeze = false; } },
+      palette: { label: 'Palette cycle', short: 'Palette', run() { X.palBase = SKEYS.indexOf(def.P.scheme) + 1; X.pal = true; }, off() { X.pal = false; } },
+      build:  { label: 'Build-up (1 bar)', short: 'Build', run(s = 1) {   // 1, 2, 3, 5 bolts on the beats, then a whiteout hit on the next downbeat
+        const bl = beatLen();
+        [1, 2, 3, 5].forEach((n, i) => later(i * bl, () => spawnAll(0.5 + 0.15 * i, n, n > 1 ? bl * 0.4 : 0)));
+        later(4 * bl, () => { X.woUntil = now() + bl * 500; spawnAll(1, 3, 0.1, 'tree'); if (def) for (const sc of scenes()) strobe(sc, true, { strobe: 1 }, Math.max(0.5, s)); });
+      } },
+      trident: { label: 'Trident', short: 'Trident', run(s = 1) {   // three jagged bolts at once, left / centre / right
+        for (const fx of [0.12, 0.5, 0.88]) spawnAll(0.7 + 0.3 * s, 1, 0, 'midpoint', fx);
+        if (def) for (const sc of scenes()) strobe(sc, true, { strobe: 1 }, 0.5);
+      } },
+      restrike: { label: 'Re-strike (16ths)', short: 'Re-strike', run(s = 1) {   // the newest bolt flares back to full on 16ths: a channel re-striking
+        const bl = beatLen() / 4, n = 2 + Math.round(4 * s);
+        for (let i = 0; i < n; i++) later(i * bl, () => {
+          for (const sc of scenes()) {
+            const k = sc.strikes[sc.strikes.length - 1];
+            if (!k) { if (i === 0) spawn(sc, def.P, 1); continue; }
+            for (let j = 0, px = k.px; j < k.rev; j++) sc.lumT[px[j]] = sc.bt;
+            k.last = sc.bt; if (i % 2 === 0) sc.inv.push(sc.t, sc.t + 1 / 30);
+          }
+        });
+      } },
+      chase:  { label: 'Cloud chase', short: 'Chase', run(s = 1) {   // sheet flashes running across the cloud deck on 32nds, there and back (two beats)
+        const bl = beatLen() / 4, n = 8;
+        for (let i = 0; i < 2 * n - 1; i++) later(i * bl * 0.5, () => {
+          const u = i < n ? i / (n - 1) : (2 * n - 2 - i) / (n - 1);
+          for (const sc of scenes()) {
+            const cs = sc.clouds, y = cs.length ? cs.reduce((m, c) => m + (c.base + c.top) / 2, 0) / cs.length : sc.gy * 0.25;
+            flashAt(sc, sc.W * (0.06 + 0.88 * u), y, sc.W * 0.11, 1.2 + 0.8 * s);
+          }
+        });
+      } },
+    },
+
+    // MIDI pads 1..8 in two banks
+    pads: {
+      A: ['strike', 'big', 'desk', 'flash', 'invert', 'roll', 'white', 'sweep'],
+      B: ['build', 'trident', 'restrike', 'chase', 'stutter', 'dark', 'freeze', 'palette'],
     },
 
     mods: {
