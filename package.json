@@ -8,7 +8,8 @@
     "reel:render": "node scripts/render-reel.mjs",
     "reel": "npm run reel:build && npm run reel:render",
     "vj": "python3 -m http.server 8137",
-    "vj:tracks": "node scripts/build-tracks.mjs"
+    "vj:tracks": "node scripts/build-tracks.mjs",
+    "vj:videos": "node scripts/build-videos.mjs"
   },
   "keywords": [],
   "author": "",

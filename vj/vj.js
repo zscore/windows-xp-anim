@@ -158,6 +158,15 @@ function addVideo(file) {
   const m = { key: 'video:' + (++mediaN), name: file.name, el: v, cue: 0 };
   media.push(m); return m;
 }
+// Videos in assets/videos/ (listed in videos.js) show up in My Videos and load the first time they're opened.
+const LIBRARY = (window.VIDEOS || []).map(v => ({ key: 'lib:' + v.name, name: v.name, src: v.src }));
+function libVideo(key) {
+  const L = LIBRARY.find(l => l.key === key); if (!L) return null;
+  const v = mk('video'); v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
+  v.src = L.src; pool.append(v); v.play().catch(() => {});
+  const m = { key, name: L.name, el: v, cue: 0 };
+  media.push(m); syncMediaUI(); return m;
+}
 function removeVideo(key) {
   const i = media.findIndex(m => m.key === key); if (i < 0) return;
   const m = media.splice(i, 1)[0]; m.el.pause(); URL.revokeObjectURL(m.el.src); m.el.remove();
@@ -187,7 +196,7 @@ async function toggleScreen() {
     syncMediaUI();
   } catch (e) { status('Screen share: ' + e.message); }
 }
-const mediaOf = k => (k === 'webcam' ? webcam : k === 'screen' ? screenCap : media.find(m => m.key === k)) || null;
+const mediaOf = k => (k === 'webcam' ? webcam : k === 'screen' ? screenCap : media.find(m => m.key === k) || (typeof k === 'string' && k.startsWith('lib:') ? libVideo(k) : null)) || null;
 const contentKeys = () => [...VIZ_KEYS, ...media.map(m => m.key), ...(webcam ? ['webcam'] : []), ...(screenCap ? ['screen'] : [])];
 function contentInfo(k) {
   if (VIZ[k]) return { name: VIZ[k].name, title: VIZ[k].title, icon: VIZ[k].icon };
@@ -437,6 +446,7 @@ const FOLDERS = {
     { icon: 'icon-logoff', label: 'Use the side panel instead', run: () => setCtlMode('panel') }] },
   viz: { title: 'Visualizations', icon: 'icon-folder-open', items: () => VIZ_KEYS.map(k => ({ icon: VIZ[k].icon, label: VIZ[k].name, run: () => openContent(k) })) },
   videos: { title: 'My Videos', icon: 'icon-folder-pictures', items: () => [
+    ...LIBRARY.filter(l => !media.some(m => m.key === l.key)).map(l => ({ icon: 'icon-image', label: l.name, run: () => openContent(l.key) })),
     ...media.map(m => ({ icon: 'icon-image', label: m.name, run: () => openContent(m.key) })),
     webcam ? { icon: 'icon-user', label: 'Webcam', run: () => openContent('webcam') } : { icon: 'icon-user', label: 'Start webcam', run: () => toggleWebcam() },
     screenCap ? { icon: 'icon-network', label: 'Screen share', run: () => openContent('screen') } : { icon: 'icon-network', label: 'Share screen/tab…', run: () => toggleScreen() },
@@ -453,7 +463,9 @@ for (const a of ALBUMS) FOLDERS['album:' + a] = { title: a + ' — ' + artistOf(
   items: () => TRACKS.map((t, i) => [t, i]).filter(([t]) => t.album === a).map(([t, i]) => ({ icon: 'icon-cd', label: `${String(t.n).padStart(2, '0')} ${t.title}`, run: () => playTrack(i) })) };
 let exItems = [];
 function renderExplorer() {
-  const F = FOLDERS[EX.path]; exItems = F.items();
+  const F = FOLDERS[EX.path];
+  // Like Explorer: folders first, then everything else, each A–Z.
+  exItems = F.items().sort((a, b) => (!a.go - !b.go) || a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }));
   EX.el.innerHTML = `<div class="xp-titlebar"><img class="icon" src="${AS(F.icon)}"><span class="xp-title">${F.title}</span>
     <div class="xp-controls"><span class="xp-btn-ctl" data-ctl="min"><img src="${AS('ctl-min')}" width="13"></span><span class="xp-btn-ctl" data-ctl="max"><img src="${AS('ctl-max')}" width="13"></span><span class="xp-btn-ctl close" data-ctl="close"><img src="${AS('ctl-close')}" width="13"></span></div></div>
     <div class="xp-menubar"><span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Tools</span><span>Help</span></div>
