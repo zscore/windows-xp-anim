@@ -5,3 +5,6 @@
 5. Do a bit of vj-ing where we can focus the windows, cycle between layouts, randomize contents, etc
 6. Bring in some other still videos that I've made from my instagram 
 7. can probably play around with the storm thing for like a full song
+
+
+text editor is not visible; maybe start without control panel detached?
