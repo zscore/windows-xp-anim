@@ -17,6 +17,26 @@ const easeIO = u => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
 const backOut = u => { const c = 1.7; return 1 + (c + 1) * (u - 1) ** 3 + c * (u - 1) ** 2; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+// A <select> moved into another window (controls window, output pop-out) still opens its dropdown list over the
+// window it was created in. rehomeSelects() swaps each one for a twin created by its new document, so the
+// listeners on every select are recorded here (before any are attached) to be carried over.
+const SEL_LS = new WeakMap(), SEL_HOME = new WeakMap(), selAdd = EventTarget.prototype.addEventListener;
+function recordSelects(win) { // each window has its own prototypes: selects its document creates use that window's
+  win.HTMLSelectElement.prototype.addEventListener = function (...a) { if (!SEL_LS.has(this)) SEL_LS.set(this, []); SEL_LS.get(this).push(a); return selAdd.apply(this, a); };
+}
+recordSelects(window);
+function rehomeSelects(root) {
+  const doc = root.ownerDocument;
+  for (const old of root.querySelectorAll('select')) {
+    if (SEL_HOME.get(old) === doc) continue;
+    const n = doc.createElement('select'), ls = SEL_LS.get(old) || [], focused = old.ownerDocument.activeElement === old;
+    for (const { name, value } of old.attributes) n.setAttribute(name, value);
+    const v = old.value; n.append(...old.childNodes); n.value = v;
+    old.replaceWith(n); SEL_HOME.set(n, doc);
+    SEL_LS.set(n, ls); for (const a of ls) selAdd.apply(n, a);
+    if (focused) n.focus();
+  }
+}
 // Cache every stage element now: after a pop-out they live in another document.
 const D = {};
 for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'clock', 'traybpm', 'filewarn', 'xlayer', 'aerobg', 'aerofx', 'startmenu', 'ghosts'])
@@ -945,10 +965,10 @@ function popOut() {
   d.open();
   d.write(`<!doctype html><html><head><meta charset="utf-8"><title>XP VJ — Output</title><link rel="stylesheet" href="${new URL('../xp.css', location)}"><link rel="stylesheet" href="${new URL('vj.css', location)}"></head><body class="xp out"><div id="view"></div></body></html>`);
   d.close();
-  host = d.getElementById('view'); host.append(D.stage);
+  recordSelects(outWin); host = d.getElementById('view'); host.append(D.stage); rehomeSelects(D.stage);
   document.body.classList.add('popped');
   outWin.addEventListener('resize', fit); outWin.addEventListener('keydown', onKey); trackWin(outWin);
-  outWin.addEventListener('pagehide', () => { host = D.view; D.view.append(D.stage); document.body.classList.remove('popped'); outWin = null; fit(); requestAnimationFrame(frame); });
+  outWin.addEventListener('pagehide', () => { host = D.view; D.view.append(D.stage); rehomeSelects(D.stage); document.body.classList.remove('popped'); outWin = null; fit(); requestAnimationFrame(frame); });
   setTimeout(fit, 50); fit();
   outWin.requestAnimationFrame(frame);
 }
@@ -968,7 +988,7 @@ function openCtlWin() {
   d.write(`<!doctype html><html class="ctl"><head><meta charset="utf-8"><title>XP VJ — Controls</title><link rel="stylesheet" href="${new URL('../xp.css', location)}"><link rel="stylesheet" href="${new URL('vj.css', location)}"></head><body class="xp"></body></html>`);
   d.close();
   setCtlMode('panel'); ctlPrev = prev;
-  ctlWin = w; d.body.append(PANEL); toggleUI(false);
+  ctlWin = w; recordSelects(w); d.body.append(PANEL); rehomeSelects(PANEL); toggleUI(false);
   if (EX.open && EX.path === 'cp') { EX.el.style.display = 'none'; EX.open = false; }
   D.startmenu.hidden = true;
   w.addEventListener('keydown', onKey); trackWin(w);
@@ -985,7 +1005,7 @@ function focusCtl(fs) {
 function dockCtl() {
   if (!ctlWin) return;
   const w = ctlWin; ctlWin = null; if (actWin === w) actWin = window;
-  document.body.append(PANEL); if (!w.closed) w.close();
+  document.body.append(PANEL); rehomeSelects(PANEL); if (!w.closed) w.close();
 }
 window.addEventListener('pagehide', () => ctlWin?.close());
 
@@ -1076,7 +1096,7 @@ function buildPanel() {
   $('addvid').addEventListener('click', () => pickFile(true));
   $('cam').addEventListener('click', toggleWebcam);
   const trackOpts = ALBUMS.map(a => `<optgroup label="${esc(a + ' — ' + artistOf(a))}">` + TRACKS.map((t, i) => t.album === a ? `<option value="${i}">${String(t.n).padStart(2, '0')} ${esc(t.title)}</option>` : '').join('') + '</optgroup>').join('');
-  QA('.trackpick').forEach(sel => { sel.innerHTML = trackOpts; sel.addEventListener('change', () => playTrack(+sel.value)); });
+  QA('.trackpick').forEach(sel => { sel.innerHTML = trackOpts; sel.addEventListener('change', e => playTrack(+e.currentTarget.value)); }); // currentTarget: rehomeSelects() swaps the element
   syncTracks();
   $('tprev').addEventListener('click', () => stepTrack(-1));
   $('tnext').addEventListener('click', () => stepTrack(1));
@@ -1168,7 +1188,7 @@ function syncSlots() {
   if (el.children.length !== wins.length || el.dataset.opts !== String(ks.length)) {
     el.innerHTML = wins.map((w, i) => `<div class="row"><span class="l">Window ${i + 1}</span><select class="grow" data-slot="${i}">${opts}</select></div>`).join('');
     el.dataset.opts = String(ks.length);
-    el.querySelectorAll('select').forEach(s => s.addEventListener('change', () => setContent(wins[+s.dataset.slot], s.value)));
+    el.querySelectorAll('select').forEach(s => s.addEventListener('change', e => setContent(wins[+e.currentTarget.dataset.slot], e.currentTarget.value)));
   }
   wins.forEach((w, i) => { const s = el.querySelector(`[data-slot="${i}"]`); if (s && s.value !== w.content) s.value = w.content; });
 }
@@ -1310,12 +1330,12 @@ function closeUtil(k) { const u = UTILS[k]; u.open = false; u.min = false; u.el.
 function setCtlMode(mode, open = ['audio', 'aero']) {
   dockCtl(); S.ctlMode = mode; save();
   if (mode === 'desktop') {
-    Object.keys(UTILS).forEach((k, i) => { const u = UTILS[k]; if (!u.el) mkUtil(k, i); u.fs.forEach(id => u.body.append(FS_ORDER.find(f => f.id === id))); });
+    Object.keys(UTILS).forEach((k, i) => { const u = UTILS[k]; if (!u.el) mkUtil(k, i); u.fs.forEach(id => u.body.append(FS_ORDER.find(f => f.id === id))); rehomeSelects(u.body); });
     toggleUI(false); D.stage.classList.add('deskctl');
     open.forEach(openUtil);
     status('Controls are on the desktop: Start menu or the VJ Control Panel icon opens them. K puts them back in the side panel.');
   } else {
-    FS_ORDER.forEach(f => PBODY.append(f));
+    FS_ORDER.forEach(f => PBODY.append(f)); rehomeSelects(PBODY);
     Object.keys(UTILS).forEach(k => UTILS[k].el && closeUtil(k));
     D.stage.classList.remove('deskctl', 'hideutil'); toggleUI(true);
   }
