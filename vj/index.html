@@ -81,6 +81,7 @@
       <div class="row"><span class="l">Windows</span><input type="range" id="nwin" min="0" max="9" step="1"><span class="v" id="nwinv"></span></div>
       <div class="row"><span class="l">Layout</span><select id="layout" class="grow"></select></div>
       <div class="row"><span class="l">"Bar" fires every</span><select id="barevery"><option>1</option><option>2</option><option>4</option><option>8</option></select> bars</div>
+      <div class="row"><label title="Same as ticking Next layout in the Bar row of the Trigger Matrix"><input type="checkbox" id="autolayout"> <b>Auto layouts</b>: windows move to a new layout on every "Bar"</label></div>
       <div id="slots"></div>
       <div class="row"><button class="xp-button" id="rand">Randomize contents (R)</button></div>
       <div style="color:#666">Right-click a window to cycle its content. Drop a video on a window to put it there. Double-click a title bar to maximize it.</div>
@@ -90,6 +91,7 @@
       <div class="row"><button class="xp-button" id="addvid">Add videos…</button><button class="xp-button" id="cam">Webcam</button><button class="xp-button" id="screen">Share screen/tab</button></div>
       <div style="color:#666">Share this tab (or the pop-out window) and show it in a window for the Zoom-style infinite mirror. The <b>Screen Mirror</b> content does a similar tunnel with no sharing.</div>
       <div class="row"><span class="l">Webcam effect (V)</span><select id="camfx" class="grow"></select></div>
+      <div style="color:#666">Webcam, screen share and Screen Mirror windows have their own menu bar: <b>Filter</b> on the webcam, <b>Motion</b>, <b>Picture</b> and <b>Presets</b> on the other two.</div>
       <div id="vids"></div>
       <div style="color:#666">Or drag video files anywhere onto the page.</div>
     </fieldset>
@@ -98,7 +100,7 @@
       <div class="row"><button class="xp-button" id="aeropreset">✨ Go full Aero</button><button class="xp-button" id="dolphinbtn">🐬 Dolphin (D)</button><button class="xp-button" id="burstbtn">🫧 Bubbles (U)</button></div>
       <div class="row"><button class="xp-button" id="stopbub">Stop all bubbles (⇧U)</button></div>
       <div class="row"><span class="l">Theme (A)</span><select id="theme" class="grow"><option value="luna">XP Luna</option><option value="aero">Aero glass</option></select></div>
-      <div class="row"><span class="l">Wallpaper</span><select id="wall" class="grow"><option value="bliss">Bliss</option><option value="aqua">Aqua ocean (animated)</option><option value="meadow">Meadow sky (animated)</option></select></div>
+      <div class="row"><span class="l">Wallpaper</span><select id="wall" class="grow"><option value="bliss">Bliss</option><option value="aqua">Aqua ocean (animated)</option><option value="meadow">Meadow sky (animated)</option><option value="clouds">Clouds (animated)</option><option value="grid">Night drive grid (animated)</option></select></div>
       <div class="row"><span class="l">Ambient bubbles</span><input type="range" id="bubbles" min="0" max="1" step="0.05"></div>
     </fieldset>
 
@@ -114,12 +116,15 @@
       <div class="row"><label><input type="checkbox" id="manualc"> <b>Manual: use my mouse (M)</b></label></div>
       <div style="color:#666">Hides the auto cursors and pauses layout changes. Drag title bars, resize from edges, double-click desktop icons, use the taskbar and Start.</div>
       <div class="row"><span class="l">Cursors</span><input type="range" id="ncur" min="0" max="24" step="1"><span class="v" id="ncurv"></span></div>
+      <div class="row"><label title="6 auto cursors that click on the snare. Untick to go back to one quiet cursor."><input type="checkbox" id="swarmc"> <b>Cursor swarm</b></label></div>
       <div class="row">
         <label><input type="checkbox" id="pixel"> Pixelated</label>
         <label><input type="checkbox" id="crtc"> CRT</label>
         <label><input type="checkbox" id="iconsc"> Desktop icons</label>
         <label><input type="checkbox" id="taskc"> Taskbar</label>
+        <label title="Auto cursors and looper ghosts leave a trail, like the mouse setting"><input type="checkbox" id="trailsc"> Pointer trails</label>
       </div>
+      <div class="row"><button class="xp-button" id="iconarr" title="Desktop icons fly into the next formation ( ; )">Arrange icons (;)</button><button class="xp-button" id="assistbtn" title="The assistant pops up with a tip ( / )">Assistant tip (/)</button></div>
       <div class="row"><button class="xp-button" id="popout">Pop out output (P)</button><button class="xp-button" id="fs">Fullscreen (F)</button></div>
     </fieldset>
 
@@ -136,13 +141,40 @@
       <div class="row"><b id="midistatus" class="grow">Not connected</b><button class="xp-button" id="midion">Connect</button></div>
       <div id="midilast" style="color:#666">Hit a pad, key or knob to see it here.</div>
       <div class="row"><button class="xp-button" id="mpkopen" style="flex:1;height:28px"><b>🎹 Open MPK Mini Setup (J)</b></button></div>
-      <div style="color:#666">The setup window shows the controller. Click a pad, knob or key there to choose what it does. The joystick (pitch bend) and hit velocity are the Modulation sources <b>bend</b> and <b>note</b>.</div>
+      <div style="color:#666">The setup window shows the controller. Click a pad, knob or key there to choose what it does. The upper octave of keys plays holds and set pieces (build and drop, kill switch, Solitaire win, blue screen…), and pad bank B recalls presets 1–6 on the next bar. The joystick (pitch bend) and hit velocity are the Modulation sources <b>bend</b> and <b>note</b>.</div>
     </fieldset>
 
     <fieldset id="fs-presets"><legend>Presets</legend>
       <div class="row"><span class="l">Start from</span><span class="grow" id="starters" style="display:flex;gap:6px;flex-wrap:wrap"></span></div>
       <div class="row presets" id="presets"></div>
       <div style="color:#666">Click to load, Shift+click to save.</div>
+      <div class="row"><span class="l">Auto-cycle</span><select id="autoscene" class="grow" title="Load the next saved preset every few bars"><option value="0">Off</option><option value="4">Every 4 bars</option><option value="8">Every 8 bars</option><option value="16">Every 16 bars</option><option value="32">Every 32 bars</option></select></div>
+      <div class="row"><button class="xp-button" id="pexport" title="Save the current project and the six presets as one file">Export to file…</button><button class="xp-button" id="pimport" title="Load a file made with Export (or drop it on the page)">Import…</button></div>
+    </fieldset>
+
+    <fieldset id="fs-perf"><legend>Performance pads</legend>
+      <div id="perfpads"></div>
+      <div style="color:#666">Buttons in <i>italics</i> are holds: they last while you keep the button down. The same moves can go on any MIDI pad or key (MPK Mini Setup), and the cursor looper can record you pressing them.</div>
+    </fieldset>
+
+    <fieldset id="fs-text"><legend>Text</legend>
+      <textarea id="vjtext" rows="5" spellcheck="false" placeholder="Type your own lines here, one per row…"></textarea>
+      <div class="row"><button class="xp-button" id="textnote">Open Notepad</button><button class="xp-button" id="textart">Open WordArt</button></div>
+      <div style="color:#666"><b>Notepad</b> types these lines out in time with the music. <b>WordArt</b> shows one line at a time (set below). Leave it empty for the built-in lines.</div>
+    </fieldset>
+
+    <fieldset id="fs-wordart"><legend>WordArt</legend>
+      <div class="row"><span class="l">Style</span><select id="wa-style" class="grow"><option value="cycle">Cycle every line</option><option value="random">Random every line</option><option value="0">Rainbow</option><option value="1">Gold</option><option value="2">Chrome blue</option><option value="3">Bubblegum</option><option value="4">Lime</option><option value="5">Fire</option><option value="6">Ice</option><option value="7">Mono</option></select></div>
+      <div class="row"><span class="l">Motion</span><select id="wa-motion" class="grow"><option value="auto">Alternate (arch / wave)</option><option value="arch">Arch</option><option value="wave">Wave</option><option value="bounce">Bounce</option><option value="spin">Spin</option><option value="jitter">Jitter</option><option value="circle">Circle</option><option value="still">Still</option></select></div>
+      <div class="row"><span class="l">Entrance</span><select id="wa-enter" class="grow"><option value="pop">Pop</option><option value="drop">Drop in</option><option value="type">Typewriter</option><option value="zoom">Zoom from afar</option><option value="none">None</option></select></div>
+      <div class="row"><span class="l">Next line</span><select id="wa-every" class="grow"><option value="1">Every beat</option><option value="2">Every 2 beats</option><option value="4">Every bar</option><option value="8">Every 2 bars</option><option value="16">Every 4 bars</option></select><select id="wa-order"><option value="seq">In order</option><option value="shuffle">Shuffle</option></select></div>
+      <div class="row"><span class="l">Size</span><input type="range" id="wa-size" min="0.3" max="1.3" step="0.01" data-wa="size"><span class="v" id="wa-sizev"></span></div>
+      <div class="row"><span class="l">Wiggle</span><input type="range" id="wa-amp" min="0" max="2.5" step="0.01" data-wa="amp"><span class="v" id="wa-ampv"></span></div>
+      <div class="row"><span class="l">Dance speed</span><input type="range" id="wa-speed" min="0" max="3" step="0.01" data-wa="speed"><span class="v" id="wa-speedv"></span></div>
+      <div class="row"><span class="l">Beat pulse</span><input type="range" id="wa-pulse" min="0" max="3" step="0.01" data-wa="pulse"><span class="v" id="wa-pulsev"></span></div>
+      <div class="row"><span class="l">3D depth</span><input type="range" id="wa-depth" min="0" max="3" step="0.01" data-wa="depth"><span class="v" id="wa-depthv"></span></div>
+      <div class="row"><span class="l">Background</span><select id="wa-bg" class="grow"><option value="style">Match style</option><option value="black">Black</option><option value="white">White</option><option value="xp">Bliss blue</option></select><label title="Shift the colours around the colour wheel on every kick"><input type="checkbox" id="wa-hue"> Hue on kick</label></div>
+      <div class="row"><button class="xp-button" id="wa-reset">Reset WordArt</button></div>
     </fieldset>
 
     <fieldset id="fs-keys"><legend>Keys</legend>
@@ -150,7 +182,7 @@
         <div><b>F</b> fullscreen</div><div><b>P</b> pop out</div><div><b>T</b> tap tempo</div>
         <div><b>Y</b> beat 1 now</div><div><b>1–8</b> layouts</div><div><b>L</b> next layout</div><div><b>[ ]</b> windows −/+</div>
         <div><b>R</b> randomize</div><div><b>Q W E</b> fake kick/snare/hat</div><div><b>Space</b> flash</div><div><b>B</b> blackout</div>
-        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>, .</b> prev/next track</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>⇧U</b> stop bubbles</div><div><b>V</b> webcam effect</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>S</b> controls in a second window</div><div><b>H</b> hide panel / utilities</div><div><b>J</b> MPK Mini setup</div><div><b>V</b> audio effects on/off</div><div><b>Z</b> record cursor loop</div><div><b>⇧Z</b> undo loop</div>
+        <div><b>I</b> invert</div><div><b>G</b> glitch</div><div><b>X</b> error</div><div><b>N</b> new folder</div><div><b>C</b> clone cursor</div><div><b>M</b> manual mouse</div><div><b>O</b> open My Computer</div><div><b>, .</b> prev/next track</div><div><b>D</b> dolphin</div><div><b>U</b> bubbles</div><div><b>⇧U</b> stop bubbles</div><div><b>V</b> webcam effect</div><div><b>A</b> Aero theme</div><div><b>K</b> controls on desktop</div><div><b>S</b> controls in a second window</div><div><b>H</b> hide panel / utilities</div><div><b>J</b> MPK Mini setup</div><div><b>V</b> audio effects on/off</div><div><b>Z</b> record cursor loop</div><div><b>⇧Z</b> undo loop</div><div><b>/</b> assistant tip</div><div><b>0</b> tray balloon</div><div><b>;</b> arrange icons</div><div><b>'</b> barrel roll</div><div><b>-</b> show desktop</div><div><b>9</b> maximize / restore</div><div><b>=</b> next wallpaper</div>
       </div>
     </fieldset>
   </div>
@@ -164,5 +196,10 @@
 <script src="midi.js"></script>
 <script src="viz.js"></script>
 <script src="aero.js"></script>
+<script src="retro.js"></script>
+<script src="shows.js"></script>
+<script src="shows/storm.js" onerror="this.remove()"></script>
+<script src="shows/excel.js" onerror="this.remove()"></script>
+<script src="shows/powerline.js" onerror="this.remove()"></script>
 <script src="vj.js"></script>
 </body></html>

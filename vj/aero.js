@@ -6,7 +6,7 @@ window.AERO = (() => {
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
   const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
   const SW = 1280, SH = 720, BW = 640, BH = 360;
-  let bgg = null, fxg = null, T = 0;
+  let bgg = null, fxg = null, T = 0, cloudSpr = null;
 
   // ---------- shared sprites ----------
   const bubbleSprite = (() => {
@@ -98,6 +98,44 @@ window.AERO = (() => {
         g.stroke();
       }
       g.globalCompositeOperation = 'source-over';
+    } else if (kind === 'clouds') {
+      // the setup-screen sky: flat blue, soft clouds drifting at three depths
+      const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#1c5fc8'); gr.addColorStop(0.7, '#6aa8f0'); gr.addColorStop(1, '#bfe0ff');
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      if (!cloudSpr) {
+        cloudSpr = document.createElement('canvas'); cloudSpr.width = 220; cloudSpr.height = 90; const c = cloudSpr.getContext('2d');
+        for (const [x, y, r] of [[60, 55, 34], [100, 42, 40], [140, 52, 36], [172, 62, 24], [36, 64, 22], [110, 64, 30]]) {
+          const q = c.createRadialGradient(x, y - r * 0.2, r * 0.2, x, y, r); q.addColorStop(0, 'rgba(255,255,255,.95)'); q.addColorStop(0.7, 'rgba(240,248,255,.6)'); q.addColorStop(1, 'rgba(255,255,255,0)');
+          c.fillStyle = q; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+        }
+      }
+      for (let i = 0; i < 14; i++) {
+        const d = 0.45 + (i % 3) * 0.3, sp = 6 * d * (1 + A.level * 2), cw = 220 * d * (1 + ((i * 37) % 10) / 20), span = w + cw;
+        const x = ((i * 173.3 + T * sp) % span + span) % span - cw, y = ((i * 97.7) % (h * 0.8)) - 10 + Math.sin(T * 0.2 + i) * 4;
+        g.globalAlpha = 0.55 + 0.3 * d / 1.05 + A.env.kick * 0.1; g.drawImage(cloudSpr, x, y, cw, cw * 90 / 220);
+      }
+      g.globalAlpha = 1;
+    } else if (kind === 'grid') {
+      // night drive: a striped sun over a neon grid that scrolls with the tempo
+      const hz = Math.round(h * 0.56);
+      let gr = g.createLinearGradient(0, 0, 0, hz); gr.addColorStop(0, '#0a0428'); gr.addColorStop(0.6, '#3a0f5a'); gr.addColorStop(1, '#c0307a');
+      g.fillStyle = gr; g.fillRect(0, 0, w, hz);
+      g.fillStyle = '#fff'; for (let i = 0; i < 60; i++) { const tw = 0.4 + 0.6 * Math.abs(Math.sin(T * 0.7 + i * 2.1)); g.globalAlpha = tw * 0.8; g.fillRect((i * 131.7) % w, (i * 71.3) % (hz * 0.7), 1.3, 1.3); }
+      g.globalAlpha = 1;
+      const sr = h * (0.2 + A.bands.bass * 0.03), sx = w / 2, sy = hz - sr * 0.35;
+      gr = g.createLinearGradient(0, sy - sr, 0, sy + sr); gr.addColorStop(0, '#ffe45a'); gr.addColorStop(0.55, '#ff7a3a'); gr.addColorStop(1, '#ff2a8a');
+      g.save(); g.beginPath(); g.rect(0, 0, w, hz); g.clip();
+      g.fillStyle = gr; g.beginPath(); g.arc(sx, sy, sr, 0, TAU); g.fill();
+      g.fillStyle = '#3a0f5a'; for (let k = 0; k < 6; k++) { const yy = sy + sr * (0.05 + k * 0.17) + ((T * 6) % (sr * 0.17)); g.fillRect(sx - sr, yy, sr * 2, 1.5 + k * 1.1); }
+      g.restore();
+      gr = g.createLinearGradient(0, hz, 0, h); gr.addColorStop(0, '#2a0a4a'); gr.addColorStop(1, '#05010f');
+      g.fillStyle = gr; g.fillRect(0, hz, w, h - hz);
+      g.strokeStyle = `rgba(${Math.round(90 + A.env.kick * 165)},${Math.round(230 - A.env.kick * 60)},255,${0.55 + A.level * 0.45})`; g.lineWidth = 1.2; g.beginPath();
+      for (let i = -14; i <= 14; i++) { g.moveTo(sx + i * 9, hz); g.lineTo(sx + i * 110, h); }
+      const ph = (A.beatPos % 1 + 1) % 1;
+      for (let k = 0; k < 12; k++) { const u = (k + ph) / 12, y = hz + (h - hz) * u * u; g.moveTo(0, y); g.lineTo(w, y); }
+      g.stroke();
+      g.fillStyle = `rgba(255,90,200,${0.35 + A.bands.mid * 0.4})`; g.fillRect(0, hz - 1, w, 2);
     } else {
       const hz = h * 0.62; sky(g, w, hz, A);
       const hill = (pts, c0, c1, gloss) => {
@@ -232,18 +270,25 @@ window.AERO = (() => {
   V.mirror = {
     name: 'Screen Mirror', title: 'Screen Share - Meeting', icon: 'icon-computer',
     init(st, w, h, g) { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); st.r = 0; },
-    draw(st, g, w, h, A, x) {
-      if (!x.stage) return;
-      st.r += x.dt * 0.15 * x.speed;
-      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 0, w, h);
-      g.save(); g.translate(w / 2, h / 2);
-      g.rotate(0.025 + Math.sin(st.r) * 0.04 + A.env.snare * 0.06);
-      const z = 1.03 + A.bands.bass * 0.08 + A.env.kick * 0.06; g.scale(z, z);
-      g.filter = `hue-rotate(${Math.round(10 + A.level * 30)}deg) saturate(1.25) brightness(1.05)`;
-      g.drawImage(x.stage, -w / 2, -h / 2, w, h);
-      g.restore(); g.filter = 'none';
-    },
+    draw(st, g, w, h, A, x) { if (x.stage) feedback(st, g, x.stage, [0, 0, x.stage.width, x.stage.height], w, h, A, x, x.scr || SCR_DEF.mirror); },
   };
+  // The motion behind Screen Mirror and the screen share: source crop s of src drawn tilted, swaying, zoomed and
+  // drifting over a fading copy of the last frame. p is what the window's Motion / Picture menus edit.
+  const SCR_DEF = {
+    mirror: { tilt: 0.025, sway: 0.04, speed: 0.15, zoom: 1.03, drift: 0, beat: 1, hue: 10, sat: 1.25, trail: 0.75, flip: false },
+    screen: { tilt: 0, sway: 0, speed: 0.15, zoom: 1, drift: 0, beat: 0, hue: 0, sat: 1, trail: 0, flip: false },
+  };
+  function feedback(st, g, src, s, w, h, A, x, p) {
+    st.r = (st.r || 0) + x.dt * p.speed * x.speed;
+    g.fillStyle = `rgba(0,0,0,${1 - p.trail})`; g.fillRect(0, 0, w, h);
+    g.save(); g.translate(w / 2 + Math.cos(st.r * 1.3) * p.drift * w, h / 2 + Math.sin(st.r * 1.7) * p.drift * h);
+    g.rotate(p.tilt + Math.sin(st.r) * p.sway + A.env.snare * 0.06 * p.beat);
+    const z = p.zoom + (A.bands.bass * 0.08 + A.env.kick * 0.06) * p.beat; g.scale(p.flip ? -z : z, z);
+    const hue = Math.round(p.hue + A.level * 30 * p.beat);
+    if (hue || p.sat !== 1) g.filter = `hue-rotate(${hue}deg) saturate(${p.sat}) brightness(${(1 + (p.sat - 1) * 0.2).toFixed(2)})`;
+    g.drawImage(src, s[0], s[1], s[2], s[3], -w / 2, -h / 2, w, h);
+    g.restore(); g.filter = 'none';
+  }
 
   // ---------- webcam effects ----------
   // camFx(key, st, g, v, s, w, h, A, x): draws video v (source crop s = [sx, sy, sw, sh]) into a w×h window canvas.
@@ -393,7 +438,7 @@ window.AERO = (() => {
   }
 
   return {
-    bubbleSprite, drawDolphin, leap, burst, CAM_FX, camFx,
+    bubbleSprite, drawDolphin, leap, burst, CAM_FX, camFx, SCR_DEF, feedback,
     clearBubbles() { bubbles.length = 0; bubAcc = 0; },
     init(bg, fx) { bg.width = BW; bg.height = BH; bgg = bg.getContext('2d'); fx.width = SW; fx.height = SH; fxg = fx.getContext('2d'); },
     frame(dt, A, opts) { T += dt; if (opts.wall !== 'bliss') drawBg(opts.wall, A); drawFx(A, dt, opts); },

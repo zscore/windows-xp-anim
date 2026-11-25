@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Show test</title>
+<style>
+  body { margin: 0; background: #223; color: #ccd; font: 12px Tahoma, sans-serif; display: flex; gap: 12px; padding: 12px; }
+  #cv { background: #000; image-rendering: pixelated; flex: none; align-self: flex-start; }
+  #side { width: 300px; overflow: auto; max-height: 96vh; }
+  .r { display: flex; gap: 6px; align-items: center; margin: 3px 0; } .r span:first-child { width: 110px; } .r input[type=range] { flex: 1; }
+  button { font: inherit; margin: 2px; }
+  canvas.ex { display: block; margin-top: 8px; background: #000; image-rendering: pixelated; }
+</style></head>
+<body>
+<!-- Test bench for one show, outside the VJ app.
+     showtest.html?show=storm&w=640&h=400&sim=1&p.rate=0.8&p.look=day&wall=1&overlay=1
+       show     key passed to SHOWS.register        w, h   canvas size (what a window would give it)
+       sim=1    fake music: 124 BPM kick/snare/hat pattern (sim=0: silence)
+       p.<key>  override a param                     m.<key> hold a mod at a value
+       wall=1 / overlay=1   also draw def.wall / def.overlay into extra canvases
+     In the console: T.def, T.act('strike', 1), T.P.rate = 0.5 -->
+<canvas id="cv"></canvas>
+<div id="side"></div>
+<script src="audio.js"></script>
+<script src="viz.js"></script>
+<script src="aero.js"></script>
+<script src="shows.js"></script>
+<script src="shows/storm.js"></script>
+<script src="shows/excel.js"></script>
+<script src="shows/powerline.js"></script>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search), key = q.get('show') || 'storm', def = SHOWS.list[key];
+  const A = window.AudioEngine, cv = document.getElementById('cv'), side = document.getElementById('side');
+  if (!def) { side.textContent = `No show "${key}". Registered: ${Object.keys(SHOWS.list).join(', ')}`; return; }
+  cv.width = +(q.get('w') || 640); cv.height = +(q.get('h') || 400);
+  const g = cv.getContext('2d'), sim = q.get('sim') !== '0';
+  for (const [k, v] of q) {
+    if (k.startsWith('p.')) { const p = def.params[k.slice(2)]; def.P[k.slice(2)] = !p ? v : p.bool ? v === '1' || v === 'true' : p.options ? v : +v; }
+  }
+  const held = {}; for (const [k, v] of q) if (k.startsWith('m.')) held[k.slice(2)] = +v;
+  // A stand-in for what vj.js offers: three fake windows and no extra sources.
+  const fakeWins = [{ x: 140, y: 60, w: 420, h: 300, key: 'spectrum' }, { x: 640, y: 120, w: 480, h: 340, key }, { x: 360, y: 400, w: 380, h: 240, key: 'fire' }];
+  Object.assign(SHOWS.env, { targets: () => fakeWins.map(w => ({ ...w, hit: s => console.log('hit', w.key, s.toFixed(2)) })), status: m => console.log('status:', m), flash: s => console.log('flash', s), shake: s => console.log('shake', s) });
+
+  // ---- controls ----
+  const fmt = (p, v) => (p.fmt ? p.fmt(v) : (+v).toFixed(2));
+  for (const [k, p] of Object.entries(def.params || {})) {
+    const r = document.createElement('div'); r.className = 'r';
+    if (p.bool) r.innerHTML = `<span>${p.label}</span><input type="checkbox" ${def.P[k] ? 'checked' : ''}>`;
+    else if (p.options) r.innerHTML = `<span>${p.label}</span><select>${Object.entries(SHOWS.opts(p)).map(([o, n]) => `<option value="${o}" ${o === def.P[k] ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+    else r.innerHTML = `<span>${p.label}</span><input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${def.P[k]}"><span>${fmt(p, def.P[k])}</span>`;
+    const inp = r.querySelector('input,select');
+    inp.addEventListener('input', () => { def.P[k] = p.bool ? inp.checked : p.options ? inp.value : +inp.value; if (!p.bool && !p.options) r.lastChild.textContent = fmt(p, def.P[k]); });
+    side.append(r);
+  }
+  for (const [k, a] of Object.entries(def.acts || {})) {
+    const b = document.createElement('button'); b.textContent = (a.short || a.label) + (a.key ? ` (${a.key})` : '');
+    if (a.off) { b.onpointerdown = () => a.run(1); b.onpointerup = b.onpointerleave = () => a.off(); } else b.onclick = () => a.run(1);
+    side.append(b);
+  }
+  const extra = n => { const o = def[n]; if (!o || q.get(n) !== '1') return null; const c = document.createElement('canvas'); c.className = 'ex'; c.width = o.w || 640; c.height = o.h || 360; c.style.width = '300px'; side.append(c); return { c, g: c.getContext('2d'), o }; };
+  const wall = extra('wall'), over = extra('overlay');
+  const st = {}; def.init?.(st, cv.width, cv.height, g);
+
+  // ---- fake music: four-on-the-floor at 124 BPM, snare on 2 and 4, hats on the off-beats ----
+  let last = performance.now(), T = 0, step = -1;
+  A.bpm = 124; A.autoBpm = false;
+  function frame() {
+    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
+    A.update(dt);
+    if (sim) {
+      const s8 = Math.floor(A.beatPos * 2);
+      if (s8 !== step) {
+        step = s8; const b = ((s8 >> 1) % 4 + 4) % 4;
+        if (s8 % 2 === 0) { A.trigger('kick', 0.9); if (b === 1 || b === 3) A.trigger('snare', 0.8); } else A.trigger('hat', 0.6);
+      }
+      const f = A.beatFrac();
+      Object.assign(A.bands, { sub: 0.7 * (1 - f) ** 2, bass: 0.25 + 0.6 * (1 - f) ** 2, lowmid: 0.35 + 0.2 * Math.sin(T * 1.3), mid: 0.4 + 0.3 * Math.sin(T * 0.7), himid: 0.3 + 0.25 * Math.sin(T * 2.1), high: 0.2 + 0.5 * A.env.hat });
+      A.level = 0.45 + 0.25 * (1 - f);
+      for (let i = 0; i < A.wave.length; i++) A.wave[i] = Math.sin(i * 0.05 + T * 9) * 0.4 * A.level;
+      for (let i = 0; i < A.spec.length; i++) A.spec[i] = Math.max(0, 0.6 - i / 400 + 0.2 * Math.sin(i * 0.3 + T * 3)) * A.level;
+    }
+    const srcOf = { kick: A.env.kick, snare: A.env.snare, hat: A.env.hat, level: A.level, ...A.bands, beat: (1 - A.beatFrac()) ** 3, none: 0 };
+    for (const [k, [, src, amt]] of Object.entries(def.mods || {})) def.M[k] = held[k] ?? (sim ? (srcOf[src] || 0) * amt : 0);
+    const x = { dt, t: T, speed: 1, stage: null };
+    def.frame?.(dt, A, true);
+    def.draw(st, g, cv.width, cv.height, A, x);
+    if (wall) wall.o.draw(wall.g, wall.c.width, wall.c.height, A, x);
+    if (over) over.o.draw(over.g, over.c.width, over.c.height, A, x);
+    requestAnimationFrame(frame);
+  }
+  window.T = { def, P: def.P, M: def.M, A, act: (k, s = 1) => def.acts[k].run(s), off: k => def.acts[k].off?.() };
+  window.addEventListener('keydown', e => { for (const a of Object.values(def.acts || {})) if (a.key === e.key && !e.repeat) a.run(1); });
+  window.addEventListener('keyup', e => { for (const a of Object.values(def.acts || {})) if (a.key === e.key) a.off?.(); });
+  requestAnimationFrame(frame);
+})();
+</script>
+</body></html>

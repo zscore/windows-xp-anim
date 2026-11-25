@@ -13,7 +13,18 @@ body.popped #poppedmsg { display: grid; }
 #stage.noicons #icons { display: none; }
 #stage.notaskbar #taskbar { display: none; }
 
-.vjwin { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; will-change: transform; display: flex; }
+.vjwin { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; will-change: transform; display: flex; overflow: visible; }
+/* Menu bar on webcam / screen share / Screen Mirror windows; its dropdowns hang off the window and may overflow it. */
+.wbar { flex: none; height: 20px; box-sizing: border-box; user-select: none; }
+.wbar[hidden] { display: none; }
+.wbar span:hover { background: #316ac5; color: #fff; }
+.wmenu { position: absolute; z-index: 5; user-select: none; }
+.wmenu li[data-j]:hover { background: #316ac5; color: #fff; }
+.wmenu li.on::before { content: '✓'; position: absolute; left: 8px; font-weight: bold; }
+.wmenu li.sl { display: flex; align-items: center; gap: 6px; padding-right: 8px; }
+.wmenu li.sl span:first-child { width: 62px; }
+.wmenu li.sl input { width: 120px; margin: 0; cursor: inherit; }
+.wmenu li.sl .v { width: 38px; text-align: right; color: #555; font-variant-numeric: tabular-nums; }
 .vjwin .xp-titlebar { flex: none; filter: hue-rotate(var(--th)); user-select: none; }
 .vjwin.inactive .xp-titlebar { filter: hue-rotate(var(--th)) saturate(.8); }
 .vbody { flex: 1; min-height: 0; position: relative; background: #000; margin: 0 1px; box-shadow: inset 1px 1px #808080; overflow: hidden; }
@@ -196,3 +207,62 @@ html.ctl #panel { position: static; display: flex; width: auto; min-height: 100v
 html.ctl .pbody { display: block; overflow: visible; columns: 340px; column-gap: 8px; }
 html.ctl .pbody > * { break-inside: avoid; margin: 0 0 8px; }
 html.ctl #toctl { display: none; }
+
+/* Performance moves: trails and full-screen takeovers */
+#trail { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; pointer-events: none; image-rendering: pixelated; }
+.takeover { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 24px; pointer-events: none; color: #fff; }
+.takeover[hidden] { display: none; }
+.takeover.bsod { background: #0000aa; font: 17px/1.35 'Lucida Console', Monaco, monospace; align-items: flex-start; justify-content: flex-start; padding: 48px 60px; white-space: pre-wrap; }
+.takeover.dlg .xp-window { width: 330px; }
+.offrow { display: flex; justify-content: space-around; padding: 24px 10px; background: linear-gradient(90deg, #5a7edc, #93b1f0, #5a7edc); font-weight: bold; text-align: center; }
+.offrow div { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.offrow img { width: 36px; height: 36px; }
+.takeover.shut { background: linear-gradient(#00309c 0 13%, #5a7edc 13% 86%, #00309c 86%); font-size: 34px; }
+.takeover.shut img { width: 110px; }
+.takeover.dark { background: #000; flex-direction: column; }
+.takeover.dark img { width: 150px; }
+.bootbar { width: 160px; height: 14px; border: 2px solid #b0b0b0; border-radius: 5px; overflow: hidden; position: relative; }
+.bootbar b { position: absolute; top: 2px; left: 0; width: 38px; height: 10px; background: repeating-linear-gradient(90deg, #2a5fd8 0 10px, transparent 10px 14px); animation: bootbar 1.1s linear infinite; }
+@keyframes bootbar { from { transform: translateX(-40px); } to { transform: translateX(162px); } }
+
+/* ---------- extras: animated wallpapers, pointer trails, assistant, balloons, more set pieces, pads, text ---------- */
+#stage.wall-anim #aerobg { display: block; }
+#stage.wall-anim #desk { display: none; }
+#ptrail { position: absolute; left: 0; top: 0; pointer-events: none; }
+#assist { position: absolute; right: 22px; bottom: 136px; z-index: 150000; display: flex; flex-direction: column; align-items: flex-end; gap: 16px; pointer-events: none; }
+#assist[hidden] { display: none; }
+#assist img { width: 92px; height: 92px; margin-right: 6px; transform-origin: 50% 90%; filter: drop-shadow(2px 4px 4px rgba(0,0,0,.45)); }
+#assist .xp-balloon { max-width: 230px; line-height: 1.35; }
+.xp-balloon.tray { position: absolute; right: 10px; bottom: 44px; width: 232px; z-index: 99998; pointer-events: none; line-height: 1.35; }
+.vjwin.hang .vbody::after { content: ''; position: absolute; inset: 0; background: rgba(255,255,255,.62); }
+.vjwin.hang .xp-titlebar { filter: saturate(.35) brightness(1.15); }
+.takeover.upd { background: linear-gradient(#00309c 0 13%, #5a7edc 13% 86%, #00309c 86%); font-size: 22px; gap: 36px; }
+.takeover.upd img { width: 120px; }
+.takeover.upd span { font-size: 15px; opacity: .85; }
+.updbar { width: 380px; height: 18px; margin: 14px 0; padding: 2px; border: 1px solid #fff; border-radius: 4px; box-sizing: border-box; }
+.updbar i { display: block; height: 100%; background: repeating-linear-gradient(90deg, #7be47d 0 11px, transparent 11px 14px); }
+.takeover.saver { background: #000; }
+.takeover.saver canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+#perfpads .ppg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+#perfpads .pph { color: #0046d5; margin: 8px 0 4px; }
+#perfpads .xp-button { height: 26px; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; touch-action: none; }
+#perfpads .xp-button.hold { font-style: italic; }
+#perfpads .xp-button.on { background: #ffd34d; box-shadow: inset 1px 1px 2px rgba(0,0,0,.4); }
+#vjtext { width: 100%; box-sizing: border-box; font: 12px 'Lucida Console', Monaco, monospace; border: 1px solid #7f9db9; resize: vertical; cursor: inherit; }
+
+/* ---------- shows (shows.js): wallpaper, stage overlays, control fieldsets ---------- */
+#stage.wall-show #desk { display: none; }
+#stage.wall-show #aerobg { display: block; }
+#stage.wall-px #aerobg { image-rendering: pixelated; }
+.showover { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 100001; image-rendering: pixelated; }
+.showfs .sacts { gap: 4px; }
+.showfs .sacts .xp-button { height: 26px; }
+.showfs .sacts .xp-button.hold { font-style: italic; }
+.showfs .sacts .xp-button.hold:active { background: #ffd34d; }
+.showfs kbd { font: 9px Tahoma, sans-serif; color: #777; margin-left: 4px; border: 1px solid #bbb; border-radius: 2px; padding: 0 2px; }
+.showfs .sgrp { color: #0046d5; font-weight: bold; margin: 8px 0 2px; border-bottom: 1px solid #d6d2c2; }
+/* The Start menu lists every control window (the shows added three): keep its left column compact so it fits the 720px stage. */
+#startmenu .xp-sm-cols ul:first-child li { padding: 1px 8px; }
+#startmenu .xp-sm-cols ul:first-child li img { width: 24px; height: 24px; }
+#startmenu .xp-sm-cols ul:first-child li small { font-size: 10px; line-height: 1.1; }
+#startmenu .xp-sm-cols ul:first-child li > div { min-width: 0; } #startmenu .xp-sm-cols ul:first-child li small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

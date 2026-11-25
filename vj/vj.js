@@ -5,6 +5,8 @@
 'use strict';
 const A = window.AudioEngine, VIZ = window.VIZ, VIZ_KEYS = Object.keys(VIZ);
 const TRACKS = window.TRACKS || [], ALBUMS = [...new Set(TRACKS.map(t => t.album))];
+const artistOf = a => TRACKS.find(t => t.album === a)?.artist || 'glaciære';
+let trackOn = false; // the current source is a track from the playlist
 const SW = 1280, SH = 720, TB = 30, DH = SH - TB;
 const AS = n => `../assets/${n}.svg`;
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -41,12 +43,14 @@ const MODS = {
   vizSpeed: ['Visualizer speed', 'level', 0.6], vizGlitch: ['Visualizer glitch', 'none', 0.25],
   vidBright: ['Video brightness', 'kick', 0.5], vidZoom: ['Video zoom punch', 'kick', 0.4], vidSat: ['Video saturation', 'mid', 0.4], vidHue: ['Video hue', 'none', 0.5],
   crt: ['CRT scanlines', 'high', 0.3], cursorJitter: ['Cursor jitter', 'none', 0.5],
+  iconBounce: ['Desktop icon bounce', 'none', 0.6],
 };
 const ACTS = {
   pulse: 'Window pulse', flash: 'Flash', invert: 'Invert', focus: 'Focus next window', layout: 'Next layout', rotate: 'Rotate windows',
   shuffle: 'Shuffle contents', step: 'Step one window', error: 'Error popup', folder: 'New Folder', click: 'Cursor clicks',
   clone: 'Clone cursor', hourglass: 'Hourglass flip', marquee: 'Marquee select', shake: 'Shake', glitch: 'Glitch', stutter: 'Video stutter',
   dolphin: 'Dolphin leap', bubbles: 'Bubble burst',
+  assist: 'Assistant tip', balloon: 'Tray balloon', arrange: 'Arrange icons', maxi: 'Maximize / restore', minall: 'Show desktop', roll: 'Barrel roll', wall: 'Next wallpaper',
 };
 // Audio effects: [label, min, max]. The values live in S.fx and are applied by AudioEngine.setFx.
 const FXP = {
@@ -63,15 +67,21 @@ const FXPRE = {
 };
 const TRIGS = [['kick', 'Kick'], ['snare', 'Snr'], ['hat', 'Hat'], ['beat', 'Beat'], ['bar', 'Bar']];
 const LAYOUTS = ['grid', 'hero', 'cascade', 'nested', 'ring', 'strip', 'scatter', 'diagonal'];
+// Shows (shows.js + shows/*.js) plug in through SHOWS.host: here their mods and hit actions join the tables above.
+SHOWS.host.tables(MODS, ACTS);
 // A new project is blank: a bare desktop with one cursor, no windows, no trigger actions, no modulation.
 // The show the app used to open with lives on as the "Classic XP" starter (Presets → Start from).
+const WA_DEF = () => ({ style: 'cycle', motion: 'auto', enter: 'pop', every: 4, order: 'seq', size: 1, amp: 1, speed: 1, pulse: 1, depth: 1, bg: 'style', hue: false });
 const defaults = () => ({
   nWin: 0, layout: 'grid', barEvery: 2, cursors: 1, pixel: true, crt: false, icons: true, taskbar: true,
   contents: ['spectrum', 'milk', 'scope', 'fire', 'radial', 'plasma', 'stars', 'waterfall', 'mystify'],
-  mods: Object.fromEntries(Object.entries(MODS).map(([k, [, , amt]]) => [k, { src: 'none', amt }])),
+  mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src: k.includes('.') ? src : 'none', amt }])), // a show's own mods ("storm.x") keep their sources
+  show: SHOWS.host.defaults(),
   matrix: { kick: [], snare: [], hat: [], beat: [], bar: [] },
-  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, camFx: 'none', ctlMode: 'desktop', loopBars: 0, track: 1, autoNext: false, midi: { src: {}, assign: {} },
+  sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, camFx: 'none', camFlip: false, camZoom: 1, ctlMode: 'desktop', loopBars: 0, track: 1, autoNext: false, midi: { src: {}, assign: {} },
   fx: { on: false, monitor: false, vol: 1, ...FX_CLEAR },
+  scr: { screen: { ...AERO.SCR_DEF.screen }, mirror: { ...AERO.SCR_DEF.mirror } },
+  text: '', trails: false, autoScene: 0, wa: WA_DEF(),
 });
 const STARTERS = {
   blank: { name: 'Blank project', make: () => ({}) },
@@ -80,12 +90,40 @@ const STARTERS = {
     mods: Object.fromEntries(Object.entries(MODS).map(([k, [, src, amt]]) => [k, { src, amt }])),
     matrix: { kick: ['pulse', 'folder'], snare: ['focus', 'click'], hat: ['hourglass'], beat: [], bar: ['layout', 'dolphin'] },
   }) },
+  shows: { name: 'Live shows', make: () => ({
+    nWin: 3, cursors: 2, layout: 'hero', contents: ['powerline', 'excel', 'storm'], wall: 'show:storm', barEvery: 4,
+    mods: { winPulse: { src: 'kick', amt: 0.25 } },
+    matrix: { kick: ['pulse'], snare: [], hat: [], beat: [], bar: ['storm.desk'] }, // every 4 bars a bolt hits a window, surging the pylon and #REF!-ing the sheet
+  }) },
+  savers: { name: 'Screen savers', make: () => ({
+    nWin: 4, cursors: 0, crt: true, layout: 'grid', contents: ['pipes', 'maze', 'logo', 'mystify', 'stars', 'plasma'],
+    mods: { winPulse: { src: 'kick', amt: 0.4 }, vizSpeed: { src: 'level', amt: 0.6 }, crt: { src: 'high', amt: 0.3 } },
+    matrix: { kick: ['pulse'], snare: ['focus'], hat: [], beat: [], bar: ['layout'] }, barEvery: 4,
+  }) },
+  office: { name: 'Office hours', make: () => ({
+    nWin: 5, cursors: 3, layout: 'hero', contents: ['wordart', 'notepad', 'mines', 'paint', 'defrag'], trails: true,
+    mods: { winPulse: { src: 'bass', amt: 0.4 }, vizSpeed: { src: 'level', amt: 0.6 }, iconBounce: { src: 'kick', amt: 0.6 } },
+    matrix: { kick: ['pulse'], snare: ['click'], hat: ['hourglass'], beat: [], bar: ['rotate', 'balloon', 'arrange'] }, barEvery: 2,
+  }) },
+  lagoon: { name: 'Aero lagoon', make: () => ({
+    nWin: 3, cursors: 2, theme: 'aero', wall: 'aqua', bubbles: 0.4, layout: 'hero', contents: ['aurora', 'bubbles', 'radial'],
+    mods: { winPulse: { src: 'bass', amt: 0.35 }, wallBright: { src: 'level', amt: 0.5 }, vizSpeed: { src: 'level', amt: 0.6 } },
+    matrix: { kick: ['bubbles'], snare: ['focus'], hat: [], beat: [], bar: ['rotate', 'dolphin'] }, barEvery: 2,
+  }) },
+  night: { name: 'Night drive', make: () => ({
+    nWin: 3, cursors: 0, wall: 'grid', icons: false, crt: true, layout: 'strip', contents: ['scope', 'spectrum', 'wordart'],
+    mods: { winPulse: { src: 'kick', amt: 0.5 }, titleHue: { src: 'lfo', amt: 0.6 }, crt: { src: 'high', amt: 0.4 }, vizSpeed: { src: 'level', amt: 0.6 } },
+    matrix: { kick: ['pulse'], snare: [], hat: [], beat: [], bar: ['roll', 'shuffle'] }, barEvery: 4,
+  }) },
 };
 function merge(d, s) {
   const o = { ...d, ...s, mods: { ...d.mods }, matrix: { ...d.matrix, ...(s.matrix || {}) }, sens: { ...d.sens, ...(s.sens || {}) } };
   for (const k in d.mods) if (s.mods?.[k]) o.mods[k] = { ...d.mods[k], ...s.mods[k] };
   o.midi = { src: { ...(s.midi?.src || {}) }, assign: { ...(s.midi?.assign || {}) } };
   o.fx = { ...d.fx, ...(s.fx || {}) };
+  o.wa = { ...d.wa, ...(s.wa || {}) };
+  o.scr = { screen: { ...d.scr.screen, ...(s.scr?.screen || {}) }, mirror: { ...d.scr.mirror, ...(s.scr?.mirror || {}) } };
+  o.show = SHOWS.host.merge(s.show);
   o.contents = d.contents.map((c, i) => (VIZ[s.contents?.[i]] ? s.contents[i] : c));
   return o;
 }
@@ -170,6 +208,7 @@ function handleFiles(files, target) {
       if (w) setContent(w, m.key); else openContent(m.key);
       first = false;
     } else if (f.type.startsWith('audio/')) startSource('file', f);
+    else if (/\.json$/i.test(f.name)) importFile(f);
   }
   syncMediaUI();
 }
@@ -182,9 +221,9 @@ let T = 0, zTop = 10, active = 0, rot = 0, solo = null, ringTurn = 0, layoutSeed
 function mkWin(i) {
   const el = mk('div', 'xp-window vjwin', `<div class="xp-titlebar"><img class="icon"><span class="xp-title"></span>
     <div class="xp-controls"><span class="xp-btn-ctl"><img src="${AS('ctl-min')}" width="13"></span><span class="xp-btn-ctl"><img src="${AS('ctl-max')}" width="13"></span><span class="xp-btn-ctl close"><img src="${AS('ctl-close')}" width="13"></span></div></div>
-    <div class="vbody"><canvas width="320" height="200"></canvas></div><div class="xp-statusbar"><span class="s1"></span><span class="s2"></span></div>`);
+    <div class="xp-menubar wbar" hidden></div><div class="vbody"><canvas width="320" height="200"></canvas></div><div class="xp-statusbar"><span class="s1"></span><span class="s2"></span></div>`);
   const q = s => el.querySelector(s);
-  const w = { i, el, cv: q('canvas'), ttl: q('.xp-title'), ic: q('.icon'), s1: q('.s1'), s2: q('.s2'), st: {}, ready: false, content: null,
+  const w = { i, el, cv: q('canvas'), ttl: q('.xp-title'), ic: q('.icon'), s1: q('.s1'), s2: q('.s2'), mbar: q('.wbar'), mb: 0, st: {}, ready: false, content: null,
     cur: { x: SW / 2 - 60, y: DH / 2 - 40, w: 120, h: 80 }, tgt: { x: SW / 2 - 60, y: DH / 2 - 40, w: 120, h: 80 },
     pulse: 0, glitch: 0, born: T, z: zTop++, css: '', filt: '' };
   w.g = w.cv.getContext('2d');
@@ -199,6 +238,13 @@ function mkWin(i) {
   bMin.addEventListener('click', () => minimizeWin(w));
   bMax.addEventListener('click', () => maximizeWin(w));
   bClose.addEventListener('click', () => removeWin(w));
+  w.mbar.addEventListener('click', e => { const i = e.target.closest('[data-m]')?.dataset.m; if (i == null) return; if (wmenu?.w === w && wmenu.i === +i) closeWinMenu(); else openWinMenu(w, +i); });
+  w.mbar.addEventListener('pointerover', e => { const i = e.target.closest('[data-m]')?.dataset.m; if (i != null && wmenu?.w === w && wmenu.i !== +i) openWinMenu(w, +i); });
+  el.addEventListener('click', e => { const li = e.target.closest('.wmenu li[data-j]'); if (!li || wmenu?.w !== w) return; wmenu.items[li.dataset.j].run(); save(); fillWinMenu(); });
+  el.addEventListener('input', e => {
+    const inp = e.target.closest('.wmenu input'); if (!inp || wmenu?.w !== w) return;
+    const it = wmenu.items[inp.dataset.j]; it.set(+inp.value); inp.nextElementSibling.textContent = it.fmt(+inp.value); save();
+  });
   attachDrag(el, () => w.tgt, r => { w.tgt = r; w.cur = { ...r }; w.max = null; }, () => setActive(w));
   el.addEventListener('dragover', e => e.preventDefault());
   el.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); document.body.classList.remove('dragging'); handleFiles(e.dataTransfer.files, w); });
@@ -208,7 +254,58 @@ function mkWin(i) {
 function setContent(w, k) {
   w.content = k; w.ready = false;
   const inf = contentInfo(k); w.ttl.textContent = inf.title; w.ic.src = AS(inf.icon);
-  S.contents[w.i] = k; save(); updateTasks(); syncSlots();
+  S.contents[w.i] = k; save(); updateTasks(); syncSlots(); syncWinMenu(w);
+}
+
+// ---------- in-window menus: webcam filter, screen share / Screen Mirror motion ----------
+const deg = v => Math.round(v * 180 / Math.PI) + '°', pct = v => Math.round(v * 100) + '%';
+const SCR_P = { // key: [label, min, max, step, format]
+  tilt: ['Tilt', -0.3, 0.3, 0.005, deg], sway: ['Sway', 0, 0.3, 0.005, deg], speed: ['Sway speed', 0, 2, 0.01, v => v.toFixed(2)],
+  zoom: ['Zoom', 0.7, 1.5, 0.01, v => v.toFixed(2) + '×'], drift: ['Drift', 0, 0.2, 0.005, pct], beat: ['Beat react', 0, 2, 0.05, pct],
+  hue: ['Hue shift', 0, 180, 1, v => v + '°'], sat: ['Saturation', 0, 2, 0.05, pct], trail: ['Trails', 0, 0.95, 0.01, pct],
+};
+const SCR_PRESETS = {
+  'Still': AERO.SCR_DEF.screen, 'Tunnel': AERO.SCR_DEF.mirror,
+  'Spiral': { tilt: 0.12, sway: 0, speed: 0.15, zoom: 1.08, drift: 0, beat: 0.5, hue: 25, sat: 1.3, trail: 0.8, flip: false },
+  'Zoom out': { tilt: 0, sway: 0.03, speed: 0.3, zoom: 0.85, drift: 0.02, beat: 1, hue: 15, sat: 1.2, trail: 0.9, flip: false },
+  'Seasick': { tilt: 0, sway: 0.25, speed: 1.2, zoom: 1.1, drift: 0.08, beat: 1.5, hue: 0, sat: 1, trail: 0.5, flip: false },
+};
+// Menus for a window's content (null: no menu bar). Items are built when a menu opens, so they always show the live state.
+function winMenus(k) {
+  if (SHOWS.list[k]) return SHOWS.host.menus(k);
+  if (k === 'webcam') return [
+    { t: 'Filter', items: () => Object.entries(AERO.CAM_FX).map(([f, n]) => ({ label: n, on: S.camFx === f, run: () => setCamFx(f) })) },
+    { t: 'View', items: () => [
+      { label: 'Mirror image', on: S.camFlip, run: () => (S.camFlip = !S.camFlip) },
+      { label: 'Zoom', min: 1, max: 3, step: 0.05, fmt: v => v.toFixed(2) + '×', get: () => S.camZoom, set: v => (S.camZoom = v) }] }];
+  if (k !== 'screen' && k !== 'mirror') return null;
+  const sl = ks => ks.map(p => { const [label, min, max, step, fmt] = SCR_P[p]; return { label, min, max, step, fmt, get: () => S.scr[k][p], set: v => (S.scr[k][p] = v) }; });
+  return [
+    { t: 'Motion', items: () => sl(['tilt', 'sway', 'speed', 'zoom', 'drift', 'beat']) },
+    { t: 'Picture', items: () => [...sl(['hue', 'sat', 'trail']), { sep: 1 }, { label: 'Flip horizontally', on: S.scr[k].flip, run: () => (S.scr[k].flip = !S.scr[k].flip) }] },
+    { t: 'Presets', items: () => [...Object.entries(SCR_PRESETS).map(([n, p]) => ({ label: n, on: Object.keys(p).every(q => S.scr[k][q] === p[q]), run: () => (S.scr[k] = { ...p }) })),
+      { sep: 1 }, { label: 'Reset', run: () => (S.scr[k] = { ...AERO.SCR_DEF[k] }) }] }];
+}
+let wmenu = null; // the open dropdown: { w, i, el, items }
+function closeWinMenu() { if (!wmenu) return; wmenu.el.remove(); wmenu.w.mbar.querySelector('.hl')?.classList.remove('hl'); wmenu = null; }
+function syncWinMenu(w) {
+  if (wmenu?.w === w) closeWinMenu();
+  const ms = winMenus(w.content);
+  w.mb = ms ? 20 : 0; w.mbar.hidden = !ms;
+  w.mbar.innerHTML = ms ? ms.map((m, i) => `<span data-m="${i}">${m.t}</span>`).join('') : '';
+}
+function openWinMenu(w, i) {
+  closeWinMenu();
+  const sp = w.mbar.children[i]; if (!sp) return;
+  const el = mk('ul', 'xp-menu wmenu'); el.style.left = sp.offsetLeft + 'px'; el.style.top = w.mbar.offsetTop + w.mbar.offsetHeight + 'px';
+  w.el.append(el); sp.classList.add('hl'); wmenu = { w, i, el }; fillWinMenu();
+}
+function fillWinMenu() {
+  if (!wmenu) return;
+  const items = wmenu.items = winMenus(wmenu.w.content)[wmenu.i].items();
+  wmenu.el.innerHTML = items.map((it, j) => it.sep ? '<li class="sep"></li>' : it.min != null
+    ? `<li class="sl"><span>${it.label}</span><input type="range" data-j="${j}" min="${it.min}" max="${it.max}" step="${it.step}" value="${it.get()}"><span class="v">${it.fmt(it.get())}</span></li>`
+    : `<li data-j="${j}"${it.on ? ' class="on"' : ''}>${esc(it.label)}</li>`).join('');
 }
 function updateTasks() {
   const items = wins.map((w, i) => { const inf = contentInfo(w.content); return { cls: `xp-task${i === active && !w.min ? ' active' : ''}${w.min ? ' min' : ''}`, i, icon: AS(inf.icon), name: inf.name }; })
@@ -248,6 +345,7 @@ const recycled = [];
 function removeWin(w) {
   const i = wins.indexOf(w); if (i < 0) return;
   recycled.unshift(w.content); recycled.length = Math.min(recycled.length, 12);
+  if (wmenu?.w === w) closeWinMenu();
   w.el.remove(); wins.splice(i, 1); wins.forEach((x, j) => (x.i = j));
   const rest = S.contents.filter((_, j) => j !== i);
   S.contents = rest.concat(defaults().contents.slice(rest.length));
@@ -274,7 +372,7 @@ function attachDrag(el, getRect, setRect, onFocus) {
   el.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     onFocus();
-    if (e.target.closest('.xp-controls, .xp-button, [data-n], select, input')) return;
+    if (e.target.closest('.xp-controls, .xp-button, [data-n], select, input, .wmenu')) return;
     const p0 = toStage(e), r0 = { ...getRect() };
     const mode = edgeMode(el, e) || (e.target.closest('.xp-titlebar') ? 'move' : null);
     if (!mode) return;
@@ -325,7 +423,8 @@ const FOLDERS = {
     { icon: 'icon-internet', label: 'Browser tab audio', run: () => startSource('tab') }] },
   bin: { title: 'Recycle Bin', icon: 'icon-recycle', items: () => recycled.map((k, j) => ({ icon: contentInfo(k).icon, label: contentInfo(k).name, run: () => { recycled.splice(j, 1); if (VIZ[k] || mediaOf(k)) openContent(k); refreshExplorer(); } })) },
 };
-for (const a of ALBUMS) FOLDERS['album:' + a] = { title: a + ' — glaciære', icon: 'icon-folder-open',
+SHOWS.host.folders(FOLDERS);
+for (const a of ALBUMS) FOLDERS['album:' + a] = { title: a + ' — ' + artistOf(a), icon: 'icon-folder-open',
   items: () => TRACKS.map((t, i) => [t, i]).filter(([t]) => t.album === a).map(([t, i]) => ({ icon: 'icon-cd', label: `${String(t.n).padStart(2, '0')} ${t.title}`, run: () => playTrack(i) })) };
 let exItems = [];
 function renderExplorer() {
@@ -520,17 +619,19 @@ const MSGS = ['The bass has performed an illegal operation and will be shut down
   'A fatal exception 0E has occurred at 0028:C0011E36 in VXD BASS(01).', 'Windows cannot find "silence". Make sure you typed the name correctly.',
   'The snare is being used by another program.', 'Low disk space on drive (C:). Too many New Folders.', 'This operation has been cancelled due to restrictions in effect on this groove.'];
 let errPhase = 0;
-function spawnError(s) {
+function spawnError(s, life = 2.4) {
   errPhase += 0.22;
   const x = SW / 2 + Math.sin(errPhase * 1.3) * 380 - 150, y = DH / 2 + Math.sin(errPhase * 0.8 + 1) * 200 - 60;
   const el = mk('div', 'xp-window err', `<div class="xp-titlebar"><span class="xp-title">${pick(['Error', 'Warning', 'System Error'])}</span><div class="xp-controls"><span class="xp-btn-ctl close"><img src="${AS('ctl-close')}" width="13"></span></div></div>
     <div class="eb"><img src="${AS(pick(['icon-error', 'icon-error', 'icon-warning']))}"><p>${pick(MSGS)}</p></div><div class="ea"><button class="xp-button">OK</button></div>`);
   el.style.zIndex = ++zTop;
-  addFx('error', el, D.errors, 2.4, (u, f) => {
+  const f = addFx('error', el, D.errors, life, (u, f) => {
     const t = T - f.t0, sc = t < 0.12 ? lerp(0.6, 1, backOut(t / 0.12)) : 1;
     el.style.transform = `translate(${x}px,${y}px) scale(${sc})`; el.style.opacity = u > 0.7 ? 1 - (u - 0.7) / 0.3 : 1;
   });
+  f.pos = { x, y };
   capFx('error', 40);
+  return f;
 }
 function spawnMarquee(s) {
   const ax = rand(80, SW - 80), ay = rand(60, DH - 60), w = rand(160, 520) * (0.5 + s), h = rand(100, 320) * (0.5 + s), dx = Math.random() < 0.5 ? -1 : 1, dy = Math.random() < 0.5 ? -1 : 1;
@@ -589,8 +690,10 @@ const ACT = {
   bubbles: s => AERO.burst(s),
   stutter: () => { const seen = new Set(); for (const w of wins) { const m = mediaOf(w.content); if (m && !m.live && !seen.has(m)) { seen.add(m); m.el.currentTime = m.cue; } } },
 };
+SHOWS.host.acts(ACT);
 const lamps = {}, HOLD = new Set(['layout', 'rotate', 'shuffle', 'step', 'click', 'clone', 'hourglass']);
 function fire(trig, s = 1) {
+  if (H.kill && !forceFire) return; // kill switch: only hits you play yourself get through
   for (const a of S.matrix[trig] || []) if (!(S.manual && HOLD.has(a))) ACT[a]?.(s);
   lamps[trig] = T;
 }
@@ -633,12 +736,16 @@ function noSignal(g, w, h, text) {
 function drawMedia(w, g, cw, ch, X) {
   const m = mediaOf(w.content), v = m && m.el;
   if (!v || v.readyState < 2 || !v.videoWidth) { noSignal(g, cw, ch, m ? 'Loading…' : 'Drop a video here'); return; }
-  const z = 1 + M.vidZoom * 0.3, vr = v.videoWidth / v.videoHeight, cr = cw / ch;
+  const z = (1 + M.vidZoom * 0.3) * (m.key === 'webcam' ? S.camZoom : 1), vr = v.videoWidth / v.videoHeight, cr = cw / ch;
   let sw, sh;
   if (vr > cr) { sh = v.videoHeight / z; sw = sh * cr; } else { sw = v.videoWidth / z; sh = sw / cr; }
   const sx = (v.videoWidth - sw) / 2, sy = (v.videoHeight - sh) / 2;
+  const flip = m.key === 'webcam' && S.camFlip;
+  if (flip) { g.save(); g.translate(cw, 0); g.scale(-1, 1); }
   if (m.key === 'webcam' && S.camFx !== 'none' && AERO.CAM_FX[S.camFx]) AERO.camFx(S.camFx, w.st, g, v, [sx, sy, sw, sh], cw, ch, A, X);
+  else if (m.key === 'screen') AERO.feedback(w.st, g, v, [sx, sy, sw, sh], cw, ch, A, X, S.scr.screen);
   else g.drawImage(v, sx, sy, sw, sh, 0, 0, cw, ch);
+  if (flip) g.restore();
 }
 function glitchFx(g, w, h, gl) {
   for (let i = 0, n = 2 + Math.floor(gl * 8); i < n; i++) {
@@ -651,7 +758,7 @@ function glitchFx(g, w, h, gl) {
 const comp = mk('canvas'); comp.width = 640; comp.height = 360; const cg = comp.getContext('2d');
 const wallImg = new Image();
 fetch(AS('wallpaper-bliss')).then(r => r.text()).then(t => { wallImg.src = 'data:image/svg+xml,' + encodeURIComponent(t.replace('<svg ', '<svg width="1280" height="720" ')); }).catch(() => {});
-function bodyRect(w) { const r = w.cur; return { x: r.x + 4, y: r.y + 30, w: r.w - 8, h: r.h - 52 }; }
+function bodyRect(w) { const r = w.cur; return { x: r.x + 4, y: r.y + 30 + w.mb, w: r.w - 8, h: r.h - 52 - w.mb }; }
 const bodies = () => wins.filter(w => !w.min).map(w => ({ rect: () => bodyRect(w) }));
 function buildComposite() {
   const k = 0.5, aero = S.theme === 'aero';
@@ -673,10 +780,12 @@ let last = performance.now(), statT = 0, clockT = 0;
 function frame() {
   const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
   A.update(dt);
+  perfFrame(dt);
   noteEnv *= Math.exp(-dt * 5);
-  for (const k in MODS) M[k] = srcVal(S.mods[k].src) * S.mods[k].amt + (bias[k] || 0);
-  const X = { dt, t: T, speed: 0.6 + M.vizSpeed * 1.6, stage: null };
+  for (const k in MODS) M[k] = (H.kill ? 0 : srcVal(S.mods[k].src) * S.mods[k].amt) + (bias[k] || 0);
+  const X = { dt, t: T, speed: 0.6 + M.vizSpeed * 1.6, stage: null, scr: S.scr.mirror, text: TXT, wa: S.wa };
   if (wins.some(w => w.content === 'mirror' && !w.min)) { buildComposite(); X.stage = comp; }
+  SHOWS.host.frame(dt, X, M);
   const settleK = 1 - Math.exp(-dt * 11), q = (S.pixel ? 0.5 : 1) * Math.max(0.5, stageScale);
   const updStatus = T - statT > 0.25; if (updStatus) statT = T;
 
@@ -687,23 +796,27 @@ function frame() {
     for (const p of ['x', 'y', 'w', 'h']) { const d = w.tgt[p] - w.cur[p]; w.cur[p] += d * settleK; if (Math.abs(d) > 1.5) moving = true; }
     w.pulse *= Math.exp(-dt * 8); w.glitch *= Math.exp(-dt * 6);
     const age = T - w.born, pop = age < 0.25 ? backOut(age / 0.25) : 1, sc = pop * (1 + 0.07 * (w.pulse + M.winPulse));
-    const r = w.cur, el = w.el;
-    el.style.transform = `translate(${r.x.toFixed(1)}px,${r.y.toFixed(1)}px) scale(${sc.toFixed(4)})`;
+    const r = w.cur, el = w.el, P = w.disp = winFx(w, dt, sc);
+    el.style.transform = `translate(${P.x.toFixed(1)}px,${P.y.toFixed(1)}px) rotate(${P.rot.toFixed(2)}deg) scale(${P.sc.toFixed(4)})`;
     const css = `${Math.round(r.w)}x${Math.round(r.h)}`;
     if (css !== w.css) { el.style.width = Math.round(r.w) + 'px'; el.style.height = Math.round(r.h) + 'px'; w.css = css; }
     el.style.zIndex = w.z;
     el.classList.toggle('inactive', idx !== active);
 
     // Canvas backing size follows the window once it settles (resizing resets feedback visualizers).
-    const tw = clamp(Math.round((w.tgt.w - 8) * q), 32, 960), th = clamp(Math.round((w.tgt.h - 54) * q), 24, 600);
+    // Shows marked hires keep full resolution in Pixelated mode. A canvas that would pass the size cap shrinks on both axes, so its aspect stays the window's.
+    const wq = VIZ[w.content]?.hires ? Math.max(0.5, stageScale) : q, cw0 = (w.tgt.w - 8) * wq, ch0 = (w.tgt.h - 54 - w.mb) * wq, fq = Math.min(1, 960 / cw0, 600 / ch0);
+    const tw = clamp(Math.round(cw0 * fq), 32, 960), th = clamp(Math.round(ch0 * fq), 24, 600);
     if (!w.ready || (!moving && (Math.abs(w.cv.width - tw) > tw * 0.08 || Math.abs(w.cv.height - th) > th * 0.08))) {
       w.cv.width = tw; w.cv.height = th; w.st = {}; w.ready = true;
       VIZ[w.content]?.init?.(w.st, tw, th, w.g);
     }
     const g = w.g, cw = w.cv.width, ch = w.cv.height, isViz = !!VIZ[w.content];
-    if (isViz) VIZ[w.content].draw(w.st, g, cw, ch, A, X); else drawMedia(w, g, cw, ch, X);
     const gl = Math.max(w.glitch, M.vizGlitch * 0.6);
-    if (gl > 0.04) glitchFx(g, cw, ch, gl);
+    if (!H.freeze && !H.hang) {
+      if (isViz) VIZ[w.content].draw(w.st, g, cw, ch, A, X); else drawMedia(w, g, cw, ch, X);
+      if (gl > 0.04) glitchFx(g, cw, ch, gl);
+    }
     const filt = isViz ? '' : `brightness(${(1 + M.vidBright * 0.9).toFixed(2)}) saturate(${(1 + M.vidSat * 1.5).toFixed(2)}) hue-rotate(${Math.round(M.vidHue * 360)}deg)`;
     if (filt !== w.filt) { w.cv.style.filter = filt; w.filt = filt; }
     if (updStatus) {
@@ -713,12 +826,16 @@ function frame() {
     }
   });
 
+  trailFrame(dt);
   AERO.frame(dt, A, { wall: S.wall, bubbles: S.bubbles });
+  SHOWS.host.post(X);
   loopFrame(dt);
+  extrasFrame(dt, X);
 
   for (let i = curs.length - 1; i >= 0; i--) {
     const c = curs[i];
     if (T > c.life) { removeCursor(c); continue; }
+    if (H.freeze) continue;
     const u = clamp((T - c.t0) / c.dur), e = easeIO(u);
     c.x = lerp(c.sx, c.tx, e); c.y = lerp(c.sy, c.ty, e);
     if (u >= 1 && T > c.t0 + c.dur + c.wait) aim(c, spot());
@@ -737,7 +854,7 @@ function frame() {
   D.flash.style.opacity = flash.toFixed(3);
   const sh = shake + M.camShake, z = 1 + M.camZoom * 0.05;
   D.world.style.transform = `translate(${((Math.random() - 0.5) * sh * 24).toFixed(1)}px,${((Math.random() - 0.5) * sh * 16).toFixed(1)}px) scale(${z.toFixed(4)})`;
-  D.stage.classList.toggle('inv', T < invUntil);
+  D.stage.classList.toggle('inv', T < invUntil || H.inv);
   D.desk.style.filter = `hue-rotate(${Math.round(M.wallHue * 180)}deg) brightness(${(0.75 + M.wallBright * 0.6).toFixed(2)}) saturate(${(1 + M.wallHue * 0.5).toFixed(2)})`;
   D.crt.style.opacity = S.crt ? (0.35 + M.crt * 0.65).toFixed(2) : 0;
   D.stage.style.setProperty('--th', Math.round(M.titleHue * 300) + 'deg');
@@ -805,13 +922,14 @@ async function startSource(src, file) {
     status('Starting…');
     if (src === 'track') {
       const t = TRACKS[S.track]; if (!t) throw new Error('No tracks found. Run npm run vj:tracks');
-      try { await A.useFile(t.src, `"${t.title}" — glaciære, ${t.album} (CC BY 4.0)`); }
+      try { await A.useFile(t.src, `"${t.title}" — ${t.artist || 'glaciære'}, ${t.album} (${t.lic || 'CC BY 4.0'})`); }
       catch (e) { throw new Error(`Couldn't play "${t.title}". Is it downloaded to assets/audio/glaciaere/? (${e.message || e})`); }
       A.el.loop = !S.autoNext;
     }
     else if (src === 'mic') await A.useMic($('dev').value || undefined);
     else if (src === 'tab') await A.useTab(aw().navigator);
     else if (src === 'file') { await A.useFile(file, file.name); A.el.loop = true; }
+    trackOn = src === 'track';
     A.setGain(S.gain);
     status('Listening: ' + A.srcName);
     refreshDevices();
@@ -822,11 +940,11 @@ function playTrack(i) {
 }
 function stepTrack(d) {
   // While another source is live, prev/next only moves the selection; it starts playback from a track or nothing.
-  if (A.srcKind === 'file' && A.srcName.includes('glaciære') || A.srcKind === 'none') playTrack(S.track + d);
+  if (A.srcKind === 'file' && trackOn || A.srcKind === 'none') playTrack(S.track + d);
   else { S.track = (S.track + d + TRACKS.length) % TRACKS.length; syncTracks(); save(); }
 }
 function syncTracks() { QA('.trackpick').forEach(sel => (sel.value = S.track)); }
-A.onEnded = () => { if (S.autoNext && A.srcKind === 'file' && A.srcName.includes('glaciære')) playTrack(S.track + 1); };
+A.onEnded = () => { if (S.autoNext && A.srcKind === 'file' && trackOn) playTrack(S.track + 1); };
 // ---------- audio effects ----------
 function setFx(patch) { Object.assign(S.fx, patch); A.setFx(S.fx); syncFx(); save(); }
 function fxPreset(k) { setFx(k === 'off' ? { on: false } : { ...FX_CLEAR, on: true, ...FXPRE[k][1] }); }
@@ -882,13 +1000,13 @@ function buildPanel() {
   document.querySelectorAll('[data-src]').forEach(b => b.addEventListener('click', () => startSource(b.dataset.src)));
   $('addvid').addEventListener('click', () => pickFile(true));
   $('cam').addEventListener('click', toggleWebcam);
-  const trackOpts = ALBUMS.map(a => `<optgroup label="${esc(a)}">` + TRACKS.map((t, i) => t.album === a ? `<option value="${i}">${String(t.n).padStart(2, '0')} ${esc(t.title)}</option>` : '').join('') + '</optgroup>').join('');
+  const trackOpts = ALBUMS.map(a => `<optgroup label="${esc(a + ' — ' + artistOf(a))}">` + TRACKS.map((t, i) => t.album === a ? `<option value="${i}">${String(t.n).padStart(2, '0')} ${esc(t.title)}</option>` : '').join('') + '</optgroup>').join('');
   QA('.trackpick').forEach(sel => { sel.innerHTML = trackOpts; sel.addEventListener('change', () => playTrack(+sel.value)); });
   syncTracks();
   $('tprev').addEventListener('click', () => stepTrack(-1));
   $('tnext').addEventListener('click', () => stepTrack(1));
   $('tshuf').addEventListener('click', () => playTrack(Math.floor(Math.random() * TRACKS.length)));
-  $('autonext').addEventListener('change', e => { S.autoNext = e.target.checked; if (A.el && A.srcName.includes('glaciære')) A.el.loop = !S.autoNext; save(); });
+  $('autonext').addEventListener('change', e => { S.autoNext = e.target.checked; if (A.el && trackOn) A.el.loop = !S.autoNext; save(); });
   $('pp').addEventListener('click', () => A.togglePlay());
   $('dev').addEventListener('change', () => { if (A.srcKind === 'mic') startSource('mic'); });
   $('gain').addEventListener('input', e => { S.gain = +e.target.value; A.setGain(S.gain); syncUI(); save(); });
@@ -906,6 +1024,10 @@ function buildPanel() {
   $('nwin').addEventListener('input', e => setNWin(+e.target.value));
   $('layout').addEventListener('change', e => { S.layout = e.target.value; solo = null; relayout(); save(); });
   $('barevery').addEventListener('change', e => { S.barEvery = +e.target.value; save(); });
+  // Shortcuts for the two things a blank project leaves off: layout changes on the bar, and a cursor swarm.
+  const setTrig = (t, a, on) => { const l = S.matrix[t] = (S.matrix[t] || []).filter(x => x !== a); if (on) l.push(a); };
+  $('autolayout').addEventListener('change', e => { setTrig('bar', 'layout', e.target.checked); syncUI(); save(); });
+  $('swarmc').addEventListener('change', e => { const on = e.target.checked; setCursorCount(on ? 6 : 1); setTrig('snare', 'click', on); syncUI(); save(); });
   $('rand').addEventListener('click', randomize);
   $('mx').addEventListener('change', e => {
     const { t, a } = e.target.dataset; if (!t) return;
@@ -982,6 +1104,7 @@ function syncMediaUI() {
   syncSlots(); refreshExplorer();
 }
 function syncUI() {
+  SHOWS.host.sync();
   $('gain').value = S.gain; $('gainv').textContent = S.gain.toFixed(2);
   QA('[data-sens]').forEach(r => (r.value = S.sens[r.dataset.sens]));
   $('autobpm').checked = A.autoBpm; $('autonext').checked = S.autoNext; syncTracks(); syncFx();
@@ -991,15 +1114,19 @@ function syncUI() {
   for (const k in MODS) { Q1(`[data-ms="${k}"]`).value = S.mods[k].src; Q1(`[data-ma="${k}"]`).value = S.mods[k].amt; }
   $('looplen').value = S.loopBars; $('loopcur').value = S.loopCur = S.loopCur === 'random' || LOOP_CURS[S.loopCur] ? S.loopCur : 'arrow';
   $('ncur').value = S.cursors; $('ncurv').textContent = S.cursors;
+  $('autolayout').checked = S.matrix.bar.includes('layout'); $('swarmc').checked = S.cursors > 1;
   $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar; $('manualc').checked = S.manual; $('theme').value = S.theme; $('wall').value = S.wall; $('bubbles').value = S.bubbles; $('camfx').value = S.camFx;
   QA('[data-p]').forEach(b => b.classList.toggle('has', !!store.get('xpvj.p' + b.dataset.p)));
+  syncExtras();
 }
 function applyScene() {
   D.stage.classList.toggle('manual', S.manual); D.stage.classList.toggle('aero', S.theme === 'aero');
   D.stage.classList.remove('wall-aqua', 'wall-meadow'); if (S.wall !== 'bliss') D.stage.classList.add('wall-' + S.wall); D.stage.classList.toggle('pixel', S.pixel); D.stage.classList.toggle('noicons', !S.icons); D.stage.classList.toggle('notaskbar', !S.taskbar);
+  D.stage.classList.toggle('wall-anim', S.wall !== 'bliss');
   relayout();
 }
 function applyAll() {
+  SHOWS.host.bind(S);
   A.sens = { ...S.sens }; A.autoBpm = S.autoBpm; A.setGain(S.gain); A.setFx(S.fx);
   setNWin(S.nWin);
   wins.forEach((w, i) => { const k = S.contents[i]; if (k && k !== w.content && (VIZ[k] || mediaOf(k))) setContent(w, k); });
@@ -1014,13 +1141,13 @@ function stopBubbles() {
   AERO.clearBubbles(); syncUI(); syncLoopUI(); save(); status('Bubbles stopped.');
 }
 function setCamFx(k) {
-  S.camFx = AERO.CAM_FX[k] ? k : 'none'; $('camfx').value = S.camFx; save();
+  S.camFx = AERO.CAM_FX[k] ? k : 'none'; $('camfx').value = S.camFx; save(); fillWinMenu();
   status(`Webcam effect: ${AERO.CAM_FX[S.camFx]}` + (webcam ? '' : ' (start the webcam to see it)'));
 }
 function nextCamFx() { const ks = Object.keys(AERO.CAM_FX); setCamFx(ks[(ks.indexOf(S.camFx) + 1) % ks.length]); }
 // Replace the project (windows, triggers, modulation, look). MIDI mappings and where the controls live stay put.
 function loadProject(p, msg) {
-  const { midi, ctlMode } = S; S = merge(defaults(), p); Object.assign(S, { midi, ctlMode, v: 3 });
+  const { midi, ctlMode, autoScene } = S; S = merge(defaults(), p); Object.assign(S, { midi, ctlMode, autoScene, v: 3 });
   applyAll(); save(); status(msg);
 }
 function goAero() {
@@ -1045,11 +1172,13 @@ function onKey(e) {
     h: () => (S.ctlMode === 'desktop' ? D.stage.classList.toggle('hideutil') : toggleUI()), f: fullscreen, p: popOut, t: () => { A.tap(); S.autoBpm = false; syncUI(); }, y: () => A.resync(),
     ' ': () => ACT.flash(1), b: () => D.stage.classList.toggle('blackout'), i: ACT.invert, g: () => ACT.glitch(1), x: () => ACT.error(1),
     n: () => ACT.folder(1), c: () => ACT.clone(1), q: () => A.trigger('kick', 1), w: () => A.trigger('snare', 1), e: () => A.trigger('hat', 1),
-    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), j: openMpk, escape: () => { if (MPK.detect) { MPK.detect = false; renderMpk(); } }, d: () => ACT.dolphin(1), u: () => (e.shiftKey ? stopBubbles() : ACT.bubbles(1)), v: nextCamFx,
+    r: randomize, l: ACT.layout, m: () => setManual(!S.manual), o: () => openExplorer('root'), j: openMpk, escape: () => { allOff(); if (MPK.detect) { MPK.detect = false; renderMpk(); } }, d: () => ACT.dolphin(1), u: () => (e.shiftKey ? stopBubbles() : ACT.bubbles(1)), v: nextCamFx,
     k: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'), s: openCtlWin, v: () => setFx({ on: !S.fx.on }),
     a: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); }, ',': () => stepTrack(-1), '.': () => stepTrack(1), '[': () => setNWin(S.nWin - 1), ']': () => setNWin(S.nWin + 1),
   };
   map.z = () => (e.shiftKey ? undoLoop() : toggleRec());
+  Object.assign(map, SHOWS.host.keymap);
+  Object.assign(map, XKEYS);
   if (map[k] && LOOP.rec && e.isTrusted && !e.shiftKey && REC_KEYS.has(k)) LOOP.rec.ev.push({ b: A.beatPos - LOOP.rec.origin, type: 'key', key: k });
   if (map[k]) { e.preventDefault(); map[k](); }
   else if (k >= '1' && k <= '8') { S.layout = LAYOUTS[+k - 1]; solo = null; relayout(); syncUI(); save(); }
@@ -1074,9 +1203,12 @@ const UTILS = {
   mods: { title: 'Modulation', icon: 'icon-network', desc: 'Bands → parameters', fs: ['fs-mods'], w: 360, h: 430 },
   midi: { title: 'MIDI Controller', icon: 'icon-drive', desc: 'Pads, keys, knobs', fs: ['fs-midi'], w: 370, h: 230 },
   loop: { title: 'Cursor Looper', icon: 'icon-restart', desc: 'Record & loop your mouse', fs: ['fs-loop'], w: 360, h: 320 },
-  presets: { title: 'Presets', icon: 'icon-cd', desc: 'Save and recall', fs: ['fs-presets'], w: 330, h: 150 },
+  presets: { title: 'Presets', icon: 'icon-cd', desc: 'Save, recall, export', fs: ['fs-presets'], w: 340, h: 250 },
+  perf: { title: 'Performance Pads', icon: 'icon-power', desc: 'Holds and set pieces', fs: ['fs-perf'], w: 380, h: 600 },
+  text: { title: 'Text', icon: 'icon-notepad', desc: 'Words for Notepad and WordArt', fs: ['fs-text', 'fs-wordart'], w: 360, h: 600 },
   help: { title: 'Keyboard Help', icon: 'icon-question', desc: 'Shortcuts', fs: ['fs-keys'], w: 360, h: 290 },
 };
+SHOWS.host.utils(UTILS);
 const FS_ORDER = [...PBODY.querySelectorAll(':scope > fieldset')];
 function mkUtil(k, i) {
   const u = UTILS[k];
@@ -1117,7 +1249,7 @@ function toggleStart() {
   if (!m.hidden) { m.hidden = true; return; }
   m.innerHTML = `<div class="xp-sm-head"><img src="${AS('icon-user')}">VJ</div>
     <div class="xp-sm-cols"><ul>${Object.entries(UTILS).map(([k, u]) => `<li data-u="${k}"><img src="${AS(u.icon)}"><div><b>${u.title}</b><small>${u.desc}</small></div></li>`).join('')}</ul>
-    <ul class="xp-sm-right"><li data-x="root"><img src="${AS('icon-computer')}">My Computer</li><li data-x="viz"><img src="${AS('icon-folder-open')}">Visualizations</li>
+    <ul class="xp-sm-right"><li data-x="root"><img src="${AS('icon-computer')}">My Computer</li><li data-x="viz"><img src="${AS('icon-folder-open')}">Visualizations</li><li data-x="shows"><img src="${AS('icon-folder-open')}">My Shows</li>
     <li data-x="videos"><img src="${AS('icon-folder-pictures')}">My Videos</li><li data-x="music"><img src="${AS('icon-folder-music')}">My Music</li>
     <li data-x="cp"><img src="${AS('icon-settings')}">Control Panel</li><li data-a="mpk"><img src="${AS('icon-drive')}">MPK Mini Setup</li><li class="sep"></li>
     <li data-a="aero"><img src="${AS('icon-internet')}">Go full Aero</li><li data-a="dolphin"><img src="${AS('icon-shield')}">Release a dolphin</li>
@@ -1167,6 +1299,7 @@ function stopRec() {
   const r = LOOP.rec; LOOP.rec = null;
   const end = A.beatPos - r.origin, len = S.loopBars ? S.loopBars * 4 : Math.max(4, Math.ceil(end / 4) * 4);
   if (r.down && r.last) r.ev.push({ ...r.last, b: end, type: 'up', button: 0 });
+  for (const k in held) r.ev.push({ b: end, type: 'midioff', id: held[k] }); // a hold still down ends with the loop
   if (!r.samples.length && !r.ev.length) { status('Looper: nothing was recorded.'); syncLoopUI(); return; }
   const wrap = o => ({ ...o, b: ((o.b % len) + len) % len });
   const ev = r.ev.map(wrap).sort((a, b) => a.b - b.b), samples = r.samples.map(wrap).sort((a, b) => a.b - b.b);
@@ -1178,7 +1311,7 @@ function stopRec() {
   status(`Looper: layer ${L.id}, ${len / 4} bar${len > 4 ? 's' : ''}, ${ev.length} actions.`);
   syncLoopUI();
 }
-function removeLoop(L) { if (L.press) loopDispatch(L, { type: 'up', x: L.x, y: L.y, button: 0 }); L.el.remove(); LOOP.layers.splice(LOOP.layers.indexOf(L), 1); syncLoopUI(); }
+function removeLoop(L) { if (L.ev.some(e => e.type === 'midioff')) allOff(); if (L.press) loopDispatch(L, { type: 'up', x: L.x, y: L.y, button: 0 }); L.el.remove(); LOOP.layers.splice(LOOP.layers.indexOf(L), 1); syncLoopUI(); }
 function undoLoop() { if (LOOP.rec) { LOOP.rec = null; syncLoopUI(); return; } const L = LOOP.layers.at(-1); if (L) removeLoop(L); }
 function clearLoops() { LOOP.rec = null; [...LOOP.layers].forEach(removeLoop); }
 // Recording taps (trusted events only, so replays are never re-recorded).
@@ -1198,6 +1331,7 @@ function loopDispatch(L, ev) {
   const doc = D.stage.ownerDocument, win = doc.defaultView, sr = D.stage.getBoundingClientRect();
   const cx = sr.left + ev.x * stageScale, cy = sr.top + ev.y * stageScale;
   if (ev.type === 'midi') { MT[ev.id]?.trig(ev.s); return; }
+  if (ev.type === 'midioff') { MT[ev.id]?.off?.(); return; }
   if (ev.type === 'key') { onKey({ key: ev.key, target: null, shiftKey: false, isTrusted: false, preventDefault() {} }); return; }
   const under = doc.elementFromPoint(cx, cy), inStage = under && D.stage.contains(under) && !under.closest('#fs-loop'); // ghosts never work the looper itself
   const tgt = (ev.type === 'up' || ev.type === 'move') ? L.press : inStage ? under : null;
@@ -1252,14 +1386,165 @@ function syncLoopUI() {
     <select data-lc="${i}" title="Cursor for this layer">${loopCurOpts(L.cur)}</select><button class="xp-button" data-lm="${i}">${L.muted ? 'Unmute' : 'Mute'}</button><button class="xp-button" data-lx="${i}">✕</button></div>`).join('');
 }
 
+// ---------- performance moves: held effects and set pieces, played from MIDI ----------
+// H flags are on while a key or pad is held. Everything here is driven from perfFrame / winFx / trailFrame.
+const H = { build: false, kill: false, strobe: false, freeze: false, smear: false, gravity: false, aval: false, inv: false };
+let buildAmt = 0, repeat = null, lastAct = null, forceFire = false, pendingScene = 0, perfStep = 0, trailLive = 0, solEnd = 0, formN = 0, booting = false, avals = [];
+const laters = [], later = (sec, fn) => laters.push({ t: T + sec, fn });
+// Trails (window smear, Solitaire win) are stamped onto a half-resolution canvas that sits just under the windows.
+const trail = mk('canvas'); trail.id = 'trail'; trail.width = 640; trail.height = 360; D.wins.parentNode.insertBefore(trail, D.wins);
+const tg = trail.getContext('2d');
+function takeover(id, cls, html) {
+  let e = D.stage.querySelector('#' + id);
+  if (!e) { e = mk('div'); e.id = id; D.stage.insertBefore(e, D.crt); }
+  e.className = 'takeover ' + cls; e.innerHTML = html; e.hidden = false;
+}
+function takeoff(id) { const e = D.stage.querySelector('#' + id); if (e) e.hidden = true; }
+const BSOD = `A problem has been detected and Windows has been shut down to prevent damage
+to your speakers.
+
+BASS_IRQL_NOT_LESS_OR_EQUAL
+
+If this is the first time you've seen this drop, turn it up. If this screen
+appears again, follow these steps:
+
+Check to make sure any new kick drums or snares are properly installed.
+If this is a new installation, ask your DJ for any subwoofer updates you
+might need.
+
+Technical information:
+
+*** STOP: 0x0000008E (0xC0000005, 0x808B5A3C, 0xF7A9E8C0, 0x00000000)
+
+***      bass.sys - Address 808B5A3C base at 80800000, DateStamp 3b7d82e9
+
+Beginning dump of physical memory`;
+function drop(k) {
+  flash = Math.max(flash, 0.4 + 0.6 * k); shake = Math.max(shake, k); wins.forEach(w => (w.pulse = 1 + k));
+  if (k < 0.25) return; // a short hold is only a flash
+  ACT.layout(); ACT.dolphin(1); ACT.marquee(1);
+  for (let i = 0; i < 8 * k; i++) spawnFolder(1);
+}
+function solitaire() {
+  const live = wins.filter(w => !w.min && !w.sol); if (!live.length) return;
+  const b = A.beatLen();
+  live.forEach((w, i) => (w.sol = { t0: T + i * b, x: w.cur.x + w.cur.w / 2, y: w.cur.y + w.cur.h / 2, vx: (i % 2 ? -1 : 1) * rand(170, 300), vy: -rand(150, 520), done: false }));
+  solEnd = T + live.length * b + 7;
+}
+// A point u (0..1) along the outline of a closed polygon.
+function polyPt(P, u) {
+  const L = P.map((p, i) => Math.hypot(P[(i + 1) % P.length][0] - p[0], P[(i + 1) % P.length][1] - p[1])), tot = L.reduce((a, b) => a + b, 0);
+  let d = (u % 1) * tot, i = 0; while (d > L[i]) d -= L[i++];
+  const a = P[i], b = P[(i + 1) % P.length], f = d / L[i];
+  return { x: lerp(a[0], b[0], f), y: lerp(a[1], b[1], f) };
+}
+const ARROW = [[0, 0], [0, 17], [4, 13], [7, 20], [9.5, 19], [6.5, 12], [12, 12]]; // the cursor's own outline
+function formation() {
+  while (curs.length < 16) mkCursor(spot(), T + A.beatLen() * 16);
+  const n = curs.length, cx = SW / 2, cy = DH / 2, kind = formN++ % 4, cols = Math.ceil(Math.sqrt(n * 1.6)), rows = Math.ceil(n / cols);
+  curs.forEach((c, i) => {
+    let p;
+    if (kind === 0) p = { x: cx + Math.cos(i / n * TAU) * 300, y: cy + Math.sin(i / n * TAU) * 230 };
+    else if (kind === 1) p = { x: cx + ((i % cols) - (cols - 1) / 2) * 90, y: cy + (Math.floor(i / cols) - (rows - 1) / 2) * 90 };
+    else if (kind === 2) { const q = polyPt(ARROW, i / n); p = { x: cx + (q.x - 6) * 24, y: cy + (q.y - 10) * 24 }; }
+    else p = spot();
+    if (c.spr !== 'arrow') { setSpr(c, 'arrow'); c.rot = c.rotT = 0; }
+    aim(c, p, A.beatLen() * 0.5); c.wait = kind === 3 ? rand(0.1, 1) : A.beatLen() * 6;
+  });
+}
+function shutdown() {
+  if (booting) return; booting = true;
+  const b = A.beatLen(), flag = `<img src="${AS('logo-window')}">`;
+  D.world.style.transition = 'filter .5s'; D.world.style.filter = 'grayscale(1) brightness(.75)';
+  takeover('boot', 'dlg', `<div class="xp-window"><div class="xp-titlebar"><span class="xp-title">Turn off computer</span></div><div class="offrow">${
+    [['icon-standby', 'Stand By'], ['icon-power', 'Turn Off'], ['icon-restart', 'Restart']].map(([i, l]) => `<div><img src="${AS(i)}"><span>${l}</span></div>`).join('')}</div></div>`);
+  later(b * 2, () => takeover('boot', 'shut', `${flag}<i>Windows is shutting down...</i>`));
+  later(b * 5, () => { takeover('boot', 'dark', ''); wins.forEach(w => (w.el.style.visibility = 'hidden')); D.world.style.transition = ''; D.world.style.filter = ''; });
+  later(b * 6, () => takeover('boot', 'dark', `${flag}<div class="bootbar"><b></b></div>`));
+  later(b * 10, () => takeover('boot', 'shut', `${flag}<i>welcome</i>`));
+  later(b * 12, () => {
+    takeoff('boot'); booting = false; flash = 0.6;
+    wins.forEach((w, i) => later(i * b / 2, () => { w.el.style.visibility = ''; w.born = T; w.pulse = 1; }));
+  });
+}
+function endAvalanche() {
+  H.aval = false;
+  avals.forEach((f, i) => later(0.05 + i * 0.02, () => {
+    if (!fx.includes(f)) return;
+    const ok = { x: f.pos.x + 150, y: f.pos.y + 96 }, c = curs[i % Math.max(1, curs.length)];
+    if (c) { aim(c, ok, 0.02); c.click = 1; }
+    ripple(ok.x, ok.y); f.t0 = T - 2.25; f.life = 2.4; // jump to the popup's normal fade-out
+  }));
+  avals = [];
+}
+function perfFrame(dt) {
+  for (let i = laters.length - 1; i >= 0; i--) if (T >= laters[i].t) laters.splice(i, 1)[0].fn();
+  if (H.build) {
+    buildAmt = Math.min(1, buildAmt + dt / (A.beatLen() * 8)); shake = Math.max(shake, buildAmt * 0.5);
+    if (curs.length < 40 && Math.random() < dt * (1 + buildAmt * 10)) ACT.clone(0.2);
+  } else buildAmt *= Math.exp(-dt * 12);
+  const step = Math.floor(A.beatPos * 4); // 16th notes
+  if (step !== perfStep) {
+    perfStep = step;
+    if (repeat && step % repeat.every === 0) MT[repeat.id]?.trig(repeat.s);
+    if (H.aval && step % 2 === 0) avals.push(spawnError(1, 999));
+    if (H.strobe) flash = 0.9;
+  }
+  if (solEnd && (T > solEnd || wins.every(w => !w.sol || w.sol.done))) { solEnd = 0; wins.forEach(w => { if (w.sol) { w.sol = null; w.born = T; } }); }
+}
+// Where a window is drawn this frame: its layout rect, bent by build-up, gravity and the Solitaire bounce.
+function winFx(w, dt, sc) {
+  const r = w.cur; let x = r.x, y = r.y, rot = 0;
+  if (buildAmt > 0.001) { const k = buildAmt * 0.75; x = lerp(x, SW / 2 - r.w / 2, k); y = lerp(y, DH / 2 - r.h / 2, k); sc *= 1 - buildAmt * 0.55; }
+  if (H.gravity) {
+    const floor = Math.max(0, DH - r.y - r.h);
+    w.gv = (w.gv || 0) + 2600 * dt; w.gy = (w.gy || 0) + w.gv * dt;
+    if (w.gy >= floor) { w.gy = floor; w.gv = Math.abs(w.gv) > 150 ? -w.gv * 0.45 : 0; if (w.gt == null) w.gt = rand(-7, 7); }
+  } else if (w.gy) { w.gy *= Math.exp(-dt * 9); w.gv = 0; if (w.gy < 0.5) { w.gy = 0; w.gt = null; } }
+  if (w.gy) { y += w.gy; rot = (w.gt || 0) * Math.min(1, w.gy / 120); }
+  const s = w.sol;
+  if (s && T >= s.t0) {
+    sc = 0.4;
+    if (!s.done) {
+      s.vy += 1900 * dt; s.x += s.vx * dt; s.y += s.vy * dt;
+      const fl = DH - r.h * sc / 2; if (s.y > fl) { s.y = fl; s.vy *= -0.84; }
+      if (s.x < -r.w || s.x > SW + r.w) s.done = true;
+    }
+    x = s.x - r.w / 2; y = s.y - r.h / 2; rot = 0;
+  }
+  if (w.roll != null) { const u = (T - w.roll) / (A.beatLen() * 0.9); if (u >= 1) w.roll = null; else if (u > 0) rot += 360 * easeIO(u); }
+  return { x, y, rot, sc };
+}
+function stampWin(w) {
+  const P = w.disp, r = w.cur, k = 0.5 * P.sc, W = r.w * k, Hh = r.h * k, x = (P.x + r.w / 2) * 0.5 - W / 2, y = (P.y + r.h / 2) * 0.5 - Hh / 2, aero = S.theme === 'aero';
+  tg.fillStyle = aero ? 'rgba(200,235,255,.9)' : '#0a5ce8'; tg.fillRect(x, y, W, Hh);
+  tg.fillStyle = aero ? '#eef8ff' : '#ece9d8'; tg.fillRect(x + 4 * k, y + Hh - 24 * k, W - 8 * k, 20 * k);
+  tg.drawImage(w.cv, x + 4 * k, y + 30 * k, W - 8 * k, Hh - 52 * k);
+  tg.strokeStyle = 'rgba(0,20,90,.9)'; tg.lineWidth = 1; tg.strokeRect(x + 0.5, y + 0.5, W - 1, Hh - 1);
+}
+function trailFrame(dt) {
+  if (H.smear || wins.some(w => w.sol && T >= w.sol.t0 && !w.sol.done)) {
+    trailLive = 1;
+    for (const w of wins.filter(w => !w.min && w.disp).sort((a, b) => a.z - b.z)) stampWin(w);
+  } else if (trailLive > 0) {
+    trailLive -= dt * 1.3;
+    if (trailLive <= 0) tg.clearRect(0, 0, 640, 360);
+    else { tg.globalCompositeOperation = 'destination-out'; tg.fillStyle = `rgba(0,0,0,${Math.min(1, dt * 5).toFixed(3)})`; tg.fillRect(0, 0, 640, 360); tg.globalCompositeOperation = 'source-over'; }
+  }
+}
+// Keys or pads currently held on a hold target: MIDI message key → target id.
+const held = {};
+function allOff() { for (const k in held) delete held[k]; for (const id in MT) MT[id].off?.(); }
+
 // ---------- MIDI controller (Web MIDI: pads, keys, knobs) ----------
 // Targets (MT) are the things a control can do: triggers fire on a hit (velocity → strength), knobs follow a 0..1 value.
 // Slots are the physical controls drawn in the MPK Mini Setup app. Each pad/knob slot listens to one MIDI message
 // (slotSrc: default, or found with Detect) and does one target (slotTgt: default, or chosen in the app).
-// Keyboard keys are slots per pitch class, so they work in every octave and need no detection.
+// The 25 keyboard keys are one slot each (two octaves that repeat up and down the keyboard) and need no detection.
+// A target with off() is a hold: trig on press, off on release.
 const MIDI = window.MidiIn, MT = {};
 for (const [a, label] of Object.entries(ACTS)) MT['act:' + a] = { label, trig: s => ACT[a](s), rec: true };
-for (const k of ['kick', 'snare', 'hat']) MT['hit:' + k] = { label: `Fake ${k} (fires its trigger row)`, short: k[0].toUpperCase() + k.slice(1), trig: s => A.trigger(k, s), rec: true };
+for (const k of ['kick', 'snare', 'hat']) MT['hit:' + k] = { label: `Fake ${k} (fires its trigger row)`, short: k[0].toUpperCase() + k.slice(1), trig: s => { forceFire = true; A.trigger(k, s); forceFire = false; }, rec: true };
 Object.assign(MT, {
   black: { label: 'Blackout', trig: () => D.stage.classList.toggle('blackout'), rec: true },
   random: { label: 'Randomize contents', short: 'Randomize', trig: () => randomize() },
@@ -1283,16 +1568,45 @@ Object.assign(MT, {
 });
 for (const [k, [label, min, max]] of Object.entries(FXP)) MT['fx:' + k] = { label: 'Audio FX: ' + label, short: label, knob: v => setFx({ [k]: lerp(min, max, v), on: k === 'vol' ? S.fx.on : true }) };
 MT.fxon = { label: 'Audio effects on/off', short: 'Audio FX', trig: () => setFx({ on: !S.fx.on }) };
+// Performance targets. With an off function they are holds.
+const perf = (id, label, short, trig, off) => (MT[id] = { label: off ? label + ' (hold)' : label, short, trig, off, rec: true, g: 'perf' });
+perf('build', 'Build and drop', 'Build + drop', () => (H.build = true), () => { H.build = false; if (buildAmt > 0.03) drop(buildAmt); });
+perf('kill', 'Kill switch: mute the automation', 'Kill switch', () => (H.kill = true), () => (H.kill = false));
+perf('repeat', 'Beat repeat: re-fire the last hit', 'Beat repeat', s => (repeat = { ...(lastAct || { id: 'act:flash', s: 1 }), every: s > 0.8 ? 1 : 2 }), () => (repeat = null));
+perf('strobe', 'Strobe', 'Strobe', () => (H.strobe = true), () => (H.strobe = false));
+perf('freeze', 'Freeze frame', 'Freeze', () => (H.freeze = true), () => (H.freeze = false));
+perf('smear', 'Window smear', 'Smear', () => (H.smear = true), () => (H.smear = false));
+perf('gravity', 'Gravity', 'Gravity', () => (H.gravity = true), () => (H.gravity = false));
+perf('bsod', 'Blue screen', 'Blue screen', () => takeover('bsod', 'bsod', BSOD), () => takeoff('bsod'));
+perf('aval', 'Error avalanche', 'Error avalanche', () => { H.aval = true; avals = []; }, endAvalanche);
+perf('hinv', 'Invert', 'Invert hold', () => (H.inv = true), () => (H.inv = false));
+perf('hblack', 'Blackout', 'Blackout hold', () => D.stage.classList.add('blackout'), () => D.stage.classList.remove('blackout'));
+perf('sol', 'Solitaire win', 'Solitaire', solitaire);
+perf('shut', 'Shut down and reboot', 'Shut down', shutdown);
+perf('form', 'Cursor formation: ring, grid, arrow, scatter', 'Cursor shape', formation);
+perf('bars', 'Bar actions every 1, 2, 4 or 8 bars', 'Bar rate', () => { S.barEvery = { 1: 2, 2: 4, 4: 8 }[S.barEvery] || 1; syncUI(); save(); status(`"Bar" now fires every ${S.barEvery} bar${S.barEvery > 1 ? 's' : ''}.`); });
+SHOWS.host.midi(MT, perf);
+for (let n = 1; n <= 6; n++) MT['scene:' + n] = { label: `Scene ${n}: load preset ${n} on the next bar`, short: 'Scene ' + n, g: 'sel',
+  trig: () => { if (store.get('xpvj.p' + n)) { pendingScene = n; status(`Scene ${n} on the next bar…`); } else status(`Preset ${n} is empty. Shift+click it in Presets to save one.`); } };
+for (let n = 1; n <= 8; n++) MT['win:' + n] = { label: `Solo window ${n} on/off`, short: 'Solo win ' + n, g: 'sel', rec: true,
+  trig: () => { const w = wins[n - 1]; if (!w) return; solo = solo === w ? null : w; if (solo) { w.min = false; setActive(w); } relayout(); } };
+for (let n = 1; n <= 8; n++) MT['loop:' + n] = { label: `Mute loop layer ${n} on/off`, short: 'Mute loop ' + n, g: 'sel',
+  trig: () => { const L = LOOP.layers[n - 1]; if (!L) return; L.muted = !L.muted; if (L.muted && L.press) loopDispatch(L, { type: 'up', x: L.x, y: L.y, button: 0 }); syncLoopUI(); } };
+A.on('bar', () => { if (!pendingScene) return; const n = pendingScene; pendingScene = 0; loadProject(store.get('xpvj.p' + n), `Scene ${n}`); syncUI(); flash = Math.max(flash, 0.5); });
 const tgtShort = id => (MT[id] ? MT[id].short || MT[id].label : '—');
 const KEY_DEF = ['hit:kick', 'act:dolphin', 'hit:snare', 'act:bubbles', 'hit:hat', 'act:flash', 'act:invert', 'act:glitch', 'act:clone', 'act:error', 'act:marquee', 'act:folder'];
 const PAD_DEF = ['act:layout', 'act:rotate', 'act:shuffle', 'act:focus', 'random', 'act:step', 'tap', 'rec',
-  'act:dolphin', 'act:bubbles', 'act:error', 'act:marquee', 'black', 'act:invert', 'next', 'undo'];
+  'scene:1', 'scene:2', 'scene:3', 'scene:4', 'scene:5', 'scene:6', 'next', 'undo'];
+// The upper octave of the keyboard: holds and set pieces.
+const HI_DEF = ['build', 'strobe', 'kill', 'freeze', 'repeat', 'sol', 'smear', 'bsod', 'form', 'aval', 'bars', 'gravity', 'shut'];
 const KNOB_DEF = ['bias:wallHue', 'bias:titleHue', 'bias:camZoom', 'bias:vizSpeed', 'bias:vizGlitch', 'bias:crt', 'bubbles', 'cursors'];
 const NOTES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 const SLOTS = { joy: { kind: 'joy', name: 'Joystick' } };
 PAD_DEF.forEach((def, i) => (SLOTS['pad' + (i + 1)] = { kind: 'pad', n: i % 8 + 1, bank: i < 8 ? 'A' : 'B', name: `Pad ${i % 8 + 1} (bank ${i < 8 ? 'A' : 'B'})`, src: `n10:${36 + i}`, def }));
 KNOB_DEF.forEach((def, i) => (SLOTS['knob' + (i + 1)] = { kind: 'knob', n: i + 1, name: `Knob ${i + 1}`, src: `c1:${i + 1}`, def }));
-KEY_DEF.forEach((def, pc) => (SLOTS['key' + pc] = { kind: 'key', name: `${NOTES[pc]} keys (every octave)`, def }));
+for (let i = 0; i < 25; i++) SLOTS['key' + i] = { kind: 'key', name: `${NOTES[i % 12]} key (${i < 12 ? 'low' : i < 24 ? 'high' : 'top'})`, def: i < 12 ? KEY_DEF[i] : HI_DEF[i - 12] };
+// Note 48–72 is the MPK's default range; other octaves fold onto the same two.
+const keyIdx = num => (num === 72 ? 24 : (((num - 48) % 24) + 24) % 24);
 const slotSrc = id => S.midi.src[id] ?? SLOTS[id].src;
 const slotTgt = id => S.midi.assign[id] ?? SLOTS[id].def;
 let srcBy = {};
@@ -1312,13 +1626,18 @@ function midiIn(kind, ch, num, v) {
     midiIndex(); save(); renderMpk();
     return;
   }
-  const slot = srcBy[key] || (kind === 'n' ? 'key' + num % 12 : null), id = slot && slotTgt(slot), t = MT[id];
+  const slot = srcBy[key] || (kind === 'n' ? 'key' + keyIdx(num) : null), id = slot && slotTgt(slot), t = MT[id];
   const rising = kind === 'n' ? v > 0 : v > 0 && !(ccPrev[key] > 0);
   if (kind === 'c') ccPrev[key] = v;
   if (t?.knob) t.knob(v);
   else if (t && rising) {
     const s = 0.3 + 0.7 * v; t.trig(s);
+    if (t.off) held[key] = id;
+    if (t.rec && !t.g) lastAct = { id, s }; // what Beat repeat re-fires
     if (t.rec && LOOP.rec) LOOP.rec.ev.push({ b: A.beatPos - LOOP.rec.origin, type: 'midi', id, s });
+  } else if (v === 0 && held[key]) {
+    const hid = held[key]; delete held[key]; MT[hid].off();
+    if (LOOP.rec) LOOP.rec.ev.push({ b: A.beatPos - LOOP.rec.origin, type: 'midioff', id: hid });
   }
   mpkLive(slot, num, v);
   if (v > 0 || kind === 'c') midiSay(`${ctlName(key)} = ${Math.round(v * 127)} → ${slot ? `${SLOTS[slot].name}: ${t ? t.label : 'nothing'}` : 'not set up yet (select a control and press Detect)'}`);
@@ -1347,13 +1666,13 @@ function mpkInspector() {
   if (sl.kind === 'joy') return `<div class="row"><b>Joystick</b></div><div class="hint">Left/right sends pitch bend. It is a Modulation source: open Modulation and pick <b>bend</b> as the source of any parameter. How hard you hit keys and pads is the source <b>note</b>.</div>`;
   const src = sl.kind === 'key' ? '' : slotSrc(id) ? `listens to ${ctlName(slotSrc(id))}` : 'not detected yet';
   const cur = slotTgt(id), opt = f => Object.entries(MT).filter(([, t]) => f(t)).map(([k, t]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(t.label)}</option>`).join('');
-  const trig = `<optgroup label="Hits and actions">${opt(t => t.trig)}</optgroup>`, knob = `<optgroup label="Knob parameters">${opt(t => t.knob)}</optgroup>`;
+  const trig = `<optgroup label="Hits and actions">${opt(t => t.trig && !t.g)}</optgroup><optgroup label="Holds and set pieces">${opt(t => t.g === 'perf')}</optgroup><optgroup label="Scenes, windows, loops">${opt(t => t.g === 'sel')}</optgroup>`, knob = `<optgroup label="Knob parameters">${opt(t => t.knob)}</optgroup>`;
   const verb = sl.kind === 'knob' ? 'turn' : 'hit';
   return `<div class="row"><b>${sl.name}</b><span class="grow src">${src}</span>${sl.kind === 'key' ? '' : `<button class="xp-button${MPK.detect ? ' recording' : ''}" data-m="detect">${MPK.detect ? '■ Stop' : 'Detect'}</button>`}</div>
     <div class="row"><span>Does</span><select class="grow" data-m="tgt"><option value="none">Nothing</option>${sl.kind === 'knob' ? knob + trig : trig + knob}</select>
       ${MT[cur]?.trig ? '<button class="xp-button" data-m="test">Test</button>' : ''}<button class="xp-button" data-m="def">Default</button></div>
     <div class="hint${MPK.detect ? ' det' : ''}">${MPK.detect ? `Now ${verb} <b>${sl.name}</b> on the MPK. It moves on to the next ${sl.kind} by itself.`
-      : sl.kind === 'key' ? 'Keys work in every octave. Harder hits are stronger.'
+      : sl.kind === 'key' ? 'Every key has its own job. Harder hits are stronger, and a (hold) action lasts as long as the key is down. Esc releases anything stuck.'
       : `If this ${sl.kind} does nothing or lights up the wrong control here, press Detect and ${verb} it. Detect keeps going, so you can do all eight in a row.`}</div>`;
 }
 function renderMpk() {
@@ -1363,7 +1682,7 @@ function renderMpk() {
   const knob = n => { const id = 'knob' + n; return `<div class="mpk-knob${cls(id)}" data-slot="${id}"><i style="--v:${MPK.vals[id] || 0}"></i><b>K${n}</b><span>${esc(tgtShort(slotTgt(id)))}</span></div>`; };
   let keys = '', wi = 0;
   for (let i = 0; i < 25; i++) {
-    const pc = i % 12, id = 'key' + pc, tip = `${NOTES[pc]}: ${tgtShort(slotTgt(id))}`;
+    const pc = i % 12, id = 'key' + i, tip = `${NOTES[pc]}: ${tgtShort(slotTgt(id))}`;
     if ([1, 3, 6, 8, 10].includes(pc)) keys += `<div class="mpk-key blk${cls(id)}" data-slot="${id}" data-k="${i}" title="${esc(tip)}" style="left:${(wi * 100 / 15 - 2.1).toFixed(2)}%"></div>`;
     else keys += `<div class="mpk-key${cls(id)}" data-slot="${id}" data-k="${i}" title="${esc(tip)}" style="left:${(wi++ * 100 / 15).toFixed(2)}%"><span>${esc(tgtShort(slotTgt(id)))}</span></div>`;
   }
@@ -1390,8 +1709,7 @@ function mpkLive(slot, num, v) {
   const sl = SLOTS[slot];
   if (sl.kind === 'pad' && sl.bank !== MPK.bank && v > 0) { MPK.bank = sl.bank; if (SLOTS[MPK.sel].kind === 'pad') MPK.sel = slot; renderMpk(); }
   if (sl.kind === 'knob') { MPK.vals[slot] = v; MPK.el.querySelector(`[data-slot="${slot}"] i`)?.style.setProperty('--v', v); return; }
-  const k = num - 48, sel = sl.kind === 'key' && k >= 0 && k < 25 ? `[data-k="${k}"]` : `[data-slot="${slot}"]`;
-  MPK.el.querySelectorAll(sel).forEach(e => e.classList.toggle('on', v > 0));
+  MPK.el.querySelector(`[data-slot="${slot}"]`)?.classList.toggle('on', v > 0);
 }
 function openMpk() {
   if (!MPK.el) {
@@ -1403,7 +1721,7 @@ function openMpk() {
       const m = e.target.closest('[data-m]')?.dataset.m, bank = e.target.closest('[data-bank]')?.dataset.bank, slot = e.target.closest('[data-slot]')?.dataset.slot;
       if (m === 'close') { el.style.display = 'none'; MPK.open = false; MPK.detect = false; return; }
       if (m === 'detect') { MPK.detect = !MPK.detect; MPK.lastDet = ''; }
-      else if (m === 'test') MT[slotTgt(MPK.sel)]?.trig(1);
+      else if (m === 'test') { const t = MT[slotTgt(MPK.sel)]; t?.trig(1); if (t?.off) later(1.6, () => t.off()); }
       else if (m === 'def') { delete S.midi.src[MPK.sel]; delete S.midi.assign[MPK.sel]; midiIndex(); save(); }
       else if (m === 'reset') { S.midi = { src: {}, assign: {} }; MPK.detect = false; midiIndex(); save(); }
       else if (bank) { MPK.bank = bank; if (SLOTS[MPK.sel].kind === 'pad') MPK.sel = 'pad' + (SLOTS[MPK.sel].n + (bank === 'B' ? 8 : 0)); }
@@ -1418,9 +1736,221 @@ function openMpk() {
   MPK.el.style.display = ''; MPK.el.style.zIndex = ++uz;
 }
 
+// ---------- extras: text, desktop icon moves, pointer trails, assistant, tray balloons, more actions and set pieces ----------
+// The Text control feeds the Notepad and WordArt contents (x.text in retro.js).
+let TXT = [];
+const WALLS = ['bliss', 'aqua', 'meadow', 'clouds', 'grid'];
+// Desktop icons hop with the "Desktop icon bounce" modulation and fly into formations with "Arrange icons".
+const ICONS = [...D.icons.children].map(el => ({ el, x: 0, y: 0, tx: 0, ty: 0, css: '' }));
+const ICON_PATS = ['home', 'ring', 'row', 'diagonal', 'scatter'];
+let iconPat = 0;
+function arrangeIcons(pat) {
+  iconPat = pat ?? (iconPat + 1) % ICON_PATS.length;
+  const n = ICONS.length, cx = SW / 2, cy = DH / 2 - 10;
+  ICONS.forEach((ic, i) => {
+    const hx = 8 + ic.el.offsetLeft + ic.el.offsetWidth / 2, hy = 12 + ic.el.offsetTop + ic.el.offsetHeight / 2; // where it normally sits
+    const a = i / n * TAU - Math.PI / 2, u = n > 1 ? i / (n - 1) : 0.5;
+    const p = { ring: { x: cx + Math.cos(a) * 340, y: cy + Math.sin(a) * 230 }, row: { x: cx + (u - 0.5) * 840, y: 64 }, diagonal: { x: 170 + u * (SW - 340), y: 70 + u * (DH - 160) },
+      scatter: { x: rand(90, SW - 90), y: rand(60, DH - 80) } }[ICON_PATS[iconPat]] || { x: hx, y: hy };
+    ic.tx = p.x - hx; ic.ty = p.y - hy;
+  });
+}
+// XP's "Display pointer trails", for the auto cursors and the looper ghosts.
+const ptrail = mk('canvas'); ptrail.id = 'ptrail'; ptrail.width = SW; ptrail.height = SH; D.cursors.parentNode.insertBefore(ptrail, D.cursors);
+const pg = ptrail.getContext('2d');
+let ptAcc = 0, ptStamps = [];
+function ptrailFrame(dt) {
+  if (!S.trails && !ptStamps.length) return;
+  pg.clearRect(0, 0, SW, SH);
+  if (S.trails && (ptAcc += dt) >= 0.04) {
+    ptAcc = 0;
+    if (!S.manual) for (const c of curs) { const p = SPR[c.spr]; ptStamps.push([c.el, c.x - p.hx * CS, c.y - p.hy * CS, p.w * CS, p.h * CS, T]); }
+    for (const L of LOOP.layers) if (!L.muted) { const [, , w, h, hx, hy] = LOOP_CURS[L.cur]; ptStamps.push([L.el, L.x - hx * CS, L.y - hy * CS, w * CS, h * CS, T]); }
+  }
+  const LIFE = 0.32; ptStamps = S.trails ? ptStamps.filter(p => T - p[5] < LIFE) : [];
+  for (const [el, x, y, w, h, t] of ptStamps) { pg.globalAlpha = 0.55 * (1 - (T - t) / LIFE); try { if (el.complete && el.naturalWidth) pg.drawImage(el, x, y, w, h); } catch {} }
+  pg.globalAlpha = 1;
+}
+// The assistant: a floppy disk with opinions. It pops up in the corner with a tip and hops on the kick.
+const ASSIST = { el: null, until: 0, t0: 0, n: 0 };
+const TIPS = ["It looks like you're dropping the bass. Would you like help with that?", "It looks like you're writing a banger. Shall I open a wizard?", 'Tip: a window that is vibing cannot be closed.',
+  'Have you tried turning the volume off and on again?', 'You have 47 unread kick drums.', 'Did you know? Pressing Q makes a kick. Pressing it a lot makes techno.', 'Your snare is running low on disk space.',
+  'Remember to save your work. I certainly will not.', 'I can hold 1.44 MB. This drop is 1.45.', 'Would you like to search for the beat online? (No connection found.)', 'Click OK to continue dancing.'];
+function tipText() {
+  const ctx = [];
+  if (!wins.length) ctx.push('No windows open. Minimalism. I respect it.');
+  if (curs.length > 12) ctx.push(`There are ${curs.length} cursors on screen. I am calling IT.`);
+  if (A.bpm > 150) ctx.push(`${Math.round(A.bpm)} BPM exceeds the recommended system requirements.`);
+  if (A.srcKind === 'none') ctx.push('It looks like nothing is playing. Would you like help choosing a track?');
+  if (LOOP.layers.length) ctx.push(`You have ${LOOP.layers.length} ghost cursor${LOOP.layers.length > 1 ? 's' : ''}. I would not click what they click.`);
+  return ctx.length && Math.random() < 0.4 ? pick(ctx) : TIPS[ASSIST.n++ % TIPS.length];
+}
+function assistSay(text, beats = 8) {
+  if (!ASSIST.el) { ASSIST.el = mk('div', '', `<div class="xp-balloon"></div><img src="${AS('assistant-floppy')}">`); ASSIST.el.id = 'assist'; D.world.append(ASSIST.el); }
+  ASSIST.el.firstChild.textContent = text || tipText(); ASSIST.el.hidden = false; ASSIST.t0 = T; ASSIST.until = T + A.beatLen() * beats;
+}
+function assistFrame() {
+  if (!ASSIST.until) return;
+  if (T > ASSIST.until) { ASSIST.el.hidden = true; ASSIST.until = 0; return; }
+  const age = T - ASSIST.t0, pop = age < 0.2 ? backOut(age / 0.2) : 1;
+  ASSIST.el.style.opacity = clamp((ASSIST.until - T) / 0.3).toFixed(2);
+  ASSIST.el.lastChild.style.transform = `translateY(${(-A.env.kick * 16 - (1 - A.beatFrac()) ** 3 * 5).toFixed(1)}px) rotate(${(Math.sin(T * 3) * 4).toFixed(1)}deg) scale(${pop.toFixed(3)})`;
+}
+// Notification balloons over the tray.
+const BALLOONS = [['icon-info', 'Found New Hardware', 'Kick drum (USB)'], ['icon-shield', 'Your computer might be at risk', 'Bass protection is turned off. Click this balloon to do nothing about it.'],
+  ['icon-info', 'Updates are ready', '808 new updates are ready for your subwoofer.'], ['icon-warning', 'Low Disk Space', 'You are running out of space on New Folder (C:).'],
+  ['icon-network', 'Wireless Network Connection', 'Connected to: the groove. Signal strength: Excellent'], ['icon-info', 'Take a tour of your snare', 'Click here to learn about the exciting new hits.'],
+  ['icon-drive', 'Safe To Remove Hardware', 'The hi-hat can now be safely removed from the mix.'], ['icon-mail', 'You have new mail', '1 unread message from the bass player.']];
+let balN = 0;
+function spawnBalloon() {
+  const now = trackOn && balN % 4 === 3 ? ['icon-cd', 'Now playing', A.srcName.replace(/ \(CC.*$/, '')] : null;
+  const [ic, title, text] = now || BALLOONS[balN % BALLOONS.length]; balN++;
+  const el = mk('div', 'xp-balloon tray', `<b><img src="${AS(ic)}">${esc(title)}</b>${esc(text)}`);
+  addFx('balloon', el, D.world, A.beatLen() * 7, u => { el.style.opacity = (u < 0.05 ? u / 0.05 : u > 0.85 ? (1 - u) / 0.15 : 1).toFixed(2); el.style.transform = `translateY(${(u < 0.05 ? (1 - u / 0.05) * 10 : 0).toFixed(1)}px)`; });
+  capFx('balloon', 1);
+}
+Object.assign(ACT, {
+  assist: () => assistSay(),
+  balloon: () => spawnBalloon(),
+  arrange: () => arrangeIcons(),
+  maxi: () => { const w = wins[active]; if (w && !w.min) maximizeWin(w); },
+  // every window drops to the taskbar for a beat, then pops back
+  minall: () => {
+    if (!wins.some(w => !w.min)) return;
+    wins.forEach(w => { if (!w.min) w.min = w.amin = true; }); updateTasks();
+    later(A.beatLen(), () => { wins.forEach(w => { if (w.amin) { w.amin = w.min = false; w.born = T; w.pulse = 1; } }); updateTasks(); });
+  },
+  roll: () => wins.forEach((w, i) => (w.roll = T + i * 0.05)),
+  wall: () => { S.wall = WALLS[(WALLS.indexOf(S.wall) + 1) % WALLS.length]; applyScene(); syncUI(); save(); },
+});
+for (const a of ['maxi', 'minall']) HOLD.add(a);
+// Keys for the actions above (merged into the key map in onKey).
+const XKEYS = { '/': () => ACT.assist(), '0': () => ACT.balloon(), ';': () => ACT.arrange(), '9': () => ACT.maxi(), '-': () => ACT.minall(), "'": () => ACT.roll(), '=': () => ACT.wall() };
+for (const k of ['/', '0', ';', "'", '-']) REC_KEYS.add(k);
+
+// More holds and set pieces.
+let saver = null, updN = 0, xStep = 0;
+function showUpdate() {
+  takeover('update', 'upd', `<img src="${AS('logo-window')}"><div><b>Installing update ${updN} of 47…</b><div class="updbar"><i style="width:${(updN / 47 * 100).toFixed(1)}%"></i></div><span>Do not turn off or unplug your speakers.</span></div>`);
+}
+perf('update', 'Installing updates', 'Updates', () => { H.update = true; updN = 1; showUpdate(); }, () => { H.update = false; takeoff('update'); });
+perf('saver', 'Screen saver: the active window, full screen', 'Screen saver', () => {
+  const c = wins[active]?.content, k = VIZ[c] && c !== 'mirror' ? c : pick(['pipes', 'maze', 'logo', 'stars', 'mystify']);
+  takeover('saver', 'saver', '<canvas width="640" height="360"></canvas>');
+  const g = D.stage.querySelector('#saver canvas').getContext('2d'), st = {};
+  VIZ[k].init?.(st, 640, 360, g); saver = { k, g, st };
+}, () => { saver = null; takeoff('saver'); });
+perf('hang', 'Not responding', 'Not responding', () => {
+  H.hang = true;
+  wins.forEach(w => { w.el.classList.add('hang'); w.ttl.textContent = contentInfo(w.content).title + ' (Not Responding)'; });
+  curs.forEach(c => { if (c.pspr == null) c.pspr = c.spr; setSpr(c, 'hourglass'); c.rot = c.rotT = 0; });
+}, () => {
+  H.hang = false;
+  wins.forEach(w => { w.el.classList.remove('hang'); w.ttl.textContent = contentInfo(w.content).title; w.pulse = 1; });
+  curs.forEach(c => { if (c.pspr != null) { setSpr(c, c.pspr); c.pspr = null; } });
+});
+function extrasFrame(dt, X) {
+  const k = 1 - Math.exp(-dt * 9), ib = M.iconBounce;
+  ICONS.forEach((ic, i) => {
+    ic.x += (ic.tx - ic.x) * k; ic.y += (ic.ty - ic.y) * k;
+    const hop = ib > 0.01 ? -ib * 26 * (i % 2 ? 1 : 0.55) : 0, home = Math.abs(ic.x) < 0.3 && Math.abs(ic.y) < 0.3 && !ic.tx && !ic.ty;
+    const css = home && !hop ? '' : `translate(${ic.x.toFixed(1)}px,${(ic.y + hop).toFixed(1)}px)`;
+    if (css !== ic.css) ic.el.style.transform = ic.css = css;
+  });
+  ptrailFrame(dt); assistFrame();
+  if (saver) VIZ[saver.k].draw(saver.st, saver.g, 640, 360, A, X);
+  const step = Math.floor(A.beatPos * 2); // 8th notes
+  if (step !== xStep) { xStep = step; if (H.update) { updN = updN >= 47 ? 1 : updN + 1; showUpdate(); } }
+}
+
+// Auto-cycle: every S.autoScene bars, load the next saved preset.
+let sceneAt = 0, sceneBars = 0;
+A.on('bar', () => {
+  if (!S.autoScene || pendingScene || booting) return;
+  if (++sceneBars < S.autoScene) return;
+  sceneBars = 0;
+  const have = [1, 2, 3, 4, 5, 6].filter(n => store.get('xpvj.p' + n)); if (have.length < 2) return;
+  sceneAt = have[(have.indexOf(sceneAt) + 1) % have.length];
+  loadProject(store.get('xpvj.p' + sceneAt), `Scene ${sceneAt} (auto-cycle)`); flash = Math.max(flash, 0.3);
+});
+// Project files: the current project plus the six presets, as one JSON file.
+function exportProject() {
+  const presets = {}; for (let i = 1; i <= 6; i++) { const p = store.get('xpvj.p' + i); if (p) presets[i] = p; }
+  const d = aw().document, a = d.createElement('a'), url = URL.createObjectURL(new Blob([JSON.stringify({ app: 'xpvj', v: 3, project: S, presets }, null, 1)], { type: 'application/json' }));
+  a.href = url; a.download = `xpvj-${new Date().toISOString().slice(0, 10)}.json`; d.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+  status(`Saved the project${Object.keys(presets).length ? ` and ${Object.keys(presets).length} preset(s)` : ''} to your downloads folder.`);
+}
+function importProject() {
+  const d = aw().document; d.getElementById('pickjson')?.remove();
+  const inp = d.createElement('input'); Object.assign(inp, { type: 'file', id: 'pickjson', hidden: true, accept: '.json,application/json' });
+  inp.addEventListener('change', () => { if (inp.files[0]) importFile(inp.files[0]); inp.remove(); });
+  d.body.append(inp); inp.click();
+}
+async function importFile(f) {
+  try {
+    const j = JSON.parse(await f.text());
+    if (j?.app !== 'xpvj' || !j.project || typeof j.project !== 'object') throw new Error('it is not an XP VJ project file');
+    let n = 0; for (const [i, p] of Object.entries(j.presets || {})) if (+i >= 1 && +i <= 6 && p && typeof p === 'object') { store.set('xpvj.p' + (+i), p); n++; }
+    loadProject(j.project, `Loaded ${f.name}` + (n ? ` and ${n} preset(s)` : ''));
+  } catch (e) { status('⚠ Could not load that file: ' + (e.message || e)); }
+}
+function setText(s) { S.text = String(s ?? ''); TXT = S.text.split('\n').map(l => l.trimEnd()); while (TXT.length && !TXT.at(-1)) TXT.pop(); }
+function syncWa() {
+  const W = S.wa;
+  for (const [id, k] of [['wa-style', 'style'], ['wa-motion', 'motion'], ['wa-enter', 'enter'], ['wa-every', 'every'], ['wa-order', 'order'], ['wa-bg', 'bg']]) $(id).value = String(W[k]);
+  document.querySelectorAll('[data-wa]').forEach(el => { const k = el.dataset.wa; el.value = W[k]; $(el.id + 'v').textContent = Math.round(W[k] * 100) + '%'; });
+  $('wa-hue').checked = !!W.hue;
+}
+function buildExtras() {
+  const ta = $('vjtext');
+  ta.addEventListener('input', () => { setText(ta.value); save(); });
+  ta.addEventListener('keydown', e => e.stopPropagation()); // typing must not trigger the shortcut keys
+  $('textnote').addEventListener('click', () => openContent('notepad'));
+  $('textart').addEventListener('click', () => openContent('wordart'));
+  const waSel = { 'wa-style': 'style', 'wa-motion': 'motion', 'wa-enter': 'enter', 'wa-every': 'every', 'wa-order': 'order', 'wa-bg': 'bg' };
+  for (const [id, k] of Object.entries(waSel)) $(id).addEventListener('change', e => { S.wa[k] = k === 'every' ? +e.target.value : e.target.value; save(); });
+  document.querySelectorAll('[data-wa]').forEach(el => el.addEventListener('input', () => { S.wa[el.dataset.wa] = +el.value; syncWa(); save(); }));
+  $('wa-hue').addEventListener('change', e => { S.wa.hue = e.target.checked; save(); });
+  $('wa-reset').addEventListener('click', () => { S.wa = WA_DEF(); syncWa(); save(); });
+  $('trailsc').addEventListener('change', e => { S.trails = e.target.checked; save(); });
+  $('autoscene').addEventListener('change', e => {
+    S.autoScene = +e.target.value; sceneBars = 0; save();
+    const n = [1, 2, 3, 4, 5, 6].filter(i => store.get('xpvj.p' + i)).length;
+    status(!S.autoScene ? 'Auto-cycle is off.' : n < 2 ? 'Auto-cycle needs at least two saved presets (Shift+click a number to save one).' : `Auto-cycle: the next of your ${n} presets every ${S.autoScene} bars.`);
+  });
+  $('pexport').addEventListener('click', exportProject);
+  $('pimport').addEventListener('click', importProject);
+  $('iconarr').addEventListener('click', () => arrangeIcons());
+  $('assistbtn').addEventListener('click', () => assistSay());
+  $('starters').addEventListener('click', e => { if (e.target.dataset.start === 'blank') arrangeIcons(0); });
+  // Performance pads: every action, hold and set piece as a button. Holds last while the button is down.
+  const pads = $('perfpads'), btn = id => `<button class="xp-button${MT[id].off ? ' hold' : ''}" data-pp="${id}" title="${esc(MT[id].label)}">${esc(MT[id].short || MT[id].label)}</button>`;
+  pads.innerHTML = `<div class="ppg">${Object.keys(MT).filter(id => MT[id].g === 'perf').map(btn).join('')}</div><div class="pph">Actions</div><div class="ppg">${Object.keys(ACTS).map(a => btn('act:' + a)).join('')}</div>`;
+  pads.addEventListener('pointerdown', e => {
+    const b = e.target.closest('[data-pp]'); if (!b || e.button !== 0) return;
+    const t = MT[b.dataset.pp]; t.trig(1);
+    if (!t.off || b.classList.contains('on')) return;
+    b.classList.add('on'); try { b.setPointerCapture(e.pointerId); } catch {} // looper replays use synthetic pointer ids
+    const up = ev => { if (ev.pointerId !== e.pointerId) return; b.classList.remove('on'); t.off(); for (const n of ['pointerup', 'pointercancel']) b.removeEventListener(n, up); };
+    for (const n of ['pointerup', 'pointercancel']) b.addEventListener(n, up);
+  });
+}
+function syncExtras() {
+  setText(S.text);
+  const ta = $('vjtext'); if (ta.value !== S.text && ta.ownerDocument.activeElement !== ta) ta.value = S.text;
+  $('trailsc').checked = !!S.trails; $('autoscene').value = S.autoScene;
+  syncWa();
+  if (!WALLS.includes(S.wall)) S.wall = 'bliss';
+}
+
 // ---------- boot ----------
 if (location.protocol === 'file:') D.filewarn.hidden = false;
 buildPanel();
+SHOWS.host.boot({ D, $, A, WALLS, wins, comp, buildComposite, save, status, openContent, openUtil, later, fillWinMenu, REC_KEYS, S: () => S,
+  media: () => [...media, webcam, screenCap].filter(Boolean),
+  fx: { flash: s => (flash = Math.max(flash, s)), shake: s => (shake = Math.max(shake, s)), invert: () => ACT.invert() },
+  setWall: k => { S.wall = k; applyScene(); syncUI(); save(); } });
+buildExtras();
 initMidi();
 AERO.init(D.aerobg, D.aerofx);
 loadCursors();
@@ -1437,6 +1967,7 @@ D.tasks.addEventListener('click', e => {
 });
 D.stage.querySelector('.xp-start').addEventListener('click', e => { e.stopPropagation(); toggleStart(); });
 D.stage.addEventListener('pointerdown', e => { if (!D.startmenu.hidden && !e.target.closest('#startmenu, .xp-start')) D.startmenu.hidden = true; });
+D.stage.addEventListener('pointerdown', e => { if (wmenu && !e.target.closest('.wmenu, .wbar')) closeWinMenu(); }, true);
 D.icons.addEventListener('click', e => { const ic = e.target.closest('[data-open]'); D.icons.querySelectorAll('.selected').forEach(x => x.classList.remove('selected')); ic?.classList.add('selected'); });
 D.icons.addEventListener('dblclick', e => { const o = e.target.closest('[data-open]')?.dataset.open; if (o === 'panel') openExplorer('cp'); else if (o === 'mpk') openMpk(); else if (o) openExplorer(o); });
 D.desk.addEventListener('pointerdown', () => D.icons.querySelectorAll('.selected').forEach(x => x.classList.remove('selected')));
@@ -1447,5 +1978,5 @@ syncMediaUI();
 if (S.ctlMode === 'desktop') setCtlMode('desktop', ['audio']);
 fit();
 requestAnimationFrame(frame);
-window.XPVJ = { A, S, wins, curs, fire, ACT, MIDI, midiIn }; // console access for tinkering
+window.XPVJ = { A, get S() { return S; }, H, MT, wins, curs, fire, ACT, MIDI, midiIn }; // console access for tinkering
 })();
