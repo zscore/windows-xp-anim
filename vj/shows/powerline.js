@@ -672,8 +672,13 @@ void main() {
     const zoom = Math.max(1, p.zoom) * (1 + 0.05 * sim.punch + 0.05 * (def.M.punch || 0));
     let s, fold = 0, cy;
     const drift = 0.5 - 0.5 * Math.cos(TAU * ((A0?.beatPos || sim.t * 2) / 64));
-    if (COVER[framing]) s = Math.min(W / w, H / h) / zoom;
-    else { s = H / h / zoom; fold = framing === 'fade' ? 2 : 1; }
+    if (COVER[framing]) {
+      // fit: 0 crops the plate to fill the window; 1 scales down until the whole pole's height fits, and the extra
+      // width either side becomes sky (the conductors sag away out of the plate, as in 'One pylon')
+      const sc = Math.min(W / w, H / h), sf = Math.max(sc, H / h);
+      s = (sc + (sf - sc) * clamp(+(p.fit ?? 1))) / zoom;
+      if (w * s > W + 0.5) fold = 2;
+    } else { s = H / h / zoom; fold = framing === 'fade' ? 2 : 1; }
     const vw = w * s, vh = h * s;
     const fy = framing === 'top' ? 0.0 : framing === 'drift' ? drift : 0.5;
     cy = vh / 2 + (H - vh) * fy;
@@ -872,6 +877,7 @@ void main() {
 
       framing: { label: 'Framing', options: { top: 'Top crossarm', middle: 'Middle of the pole', drift: 'Slow vertical drift', line: 'Line of pylons (wide)', fade: 'One pylon (wide)' }, def: 'top', menu: 'View' },
       zoom: { label: 'Zoom', min: 1, max: 3, step: 0.01, def: 1, fmt: v => (+v).toFixed(2) + '×', menu: 'View' },
+      fit: { label: 'Fit to screen', min: 0, max: 1, step: 0.01, def: 1, fmt: pct, menu: 'View' },
       relight: { label: 'Relight', min: 0, max: 1, step: 0.01, def: 1, fmt: pct, menu: 'View' },
       chroma: { label: 'Chromatic split', min: 0, max: 2, step: 0.01, def: 0.6, fmt: pct, menu: 'View' },
       grain: { label: 'Grain', min: 0, max: 4, step: 0.01, def: 1, fmt: pct, menu: 'View' },
