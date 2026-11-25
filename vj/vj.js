@@ -158,14 +158,30 @@ function addVideo(file) {
   const m = { key: 'video:' + (++mediaN), name: file.name, el: v, cue: 0 };
   media.push(m); return m;
 }
-// Videos in assets/videos/ (listed in videos.js) show up in My Videos and load the first time they're opened.
-const LIBRARY = (window.VIDEOS || []).map(v => ({ key: 'lib:' + v.name, name: v.name, src: v.src }));
+// My Videos = assets/videos/, listed by the VJ server (npm run vj). Each one loads the first time it's opened.
+// Videos added in the browser are symlinked in there from where they live on disk (or copied, if the server can't find them).
+const LIBRARY = [], libSrc = name => '../assets/videos/' + encodeURIComponent(name);
+function setLibrary(list) { LIBRARY.splice(0, LIBRARY.length, ...list.map(v => ({ key: 'lib:' + v.name, name: v.name, src: v.src || libSrc(v.name) }))); if (EX.open) refreshExplorer(); }
+fetch('/api/videos').then(r => (r.ok ? r.json() : [])).then(setLibrary).catch(() => {});
 function libVideo(key) {
-  const L = LIBRARY.find(l => l.key === key); if (!L) return null;
-  const v = mk('video'); v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
-  v.src = L.src; pool.append(v); v.play().catch(() => {});
-  const m = { key, name: L.name, el: v, cue: 0 };
+  if (typeof key !== 'string' || !key.startsWith('lib:')) return null;
+  const name = key.slice(4), v = mk('video'); v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
+  v.src = LIBRARY.find(l => l.key === key)?.src || libSrc(name); pool.append(v); v.play().catch(() => {});
+  const m = { key, name, el: v, cue: 0 };
   media.push(m); syncMediaUI(); return m;
+}
+// Put a just-added video into My Videos, then switch it to its library key so saved layouts find it after a reload.
+async function saveToLibrary(file, m) {
+  try {
+    let r = await fetch('/api/videos/link', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: file.name, size: file.size }) });
+    const linked = r.ok;
+    if (r.status === 404) r = await fetch('/api/videos/upload?name=' + encodeURIComponent(file.name), { method: 'POST', body: file });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const v = await r.json(), key = 'lib:' + v.name;
+    setLibrary(await (await fetch('/api/videos')).json());
+    if (!media.some(x => x.key === key)) { const old = m.key; m.key = key; m.name = v.name; wins.forEach(w => { if (w.content === old) setContent(w, key); }); syncMediaUI(); }
+    status(linked ? `My Videos: linked ${v.name} → ${v.link}` : `My Videos: couldn't find the original of ${file.name}, saved a copy as ${v.name}`);
+  } catch (e) { status(`My Videos: couldn't save ${file.name} (${e.message}). Run the VJ with npm run vj.`); }
 }
 function removeVideo(key) {
   const i = media.findIndex(m => m.key === key); if (i < 0) return;
@@ -196,7 +212,7 @@ async function toggleScreen() {
     syncMediaUI();
   } catch (e) { status('Screen share: ' + e.message); }
 }
-const mediaOf = k => (k === 'webcam' ? webcam : k === 'screen' ? screenCap : media.find(m => m.key === k) || (typeof k === 'string' && k.startsWith('lib:') ? libVideo(k) : null)) || null;
+const mediaOf = k => (k === 'webcam' ? webcam : k === 'screen' ? screenCap : media.find(m => m.key === k) || libVideo(k)) || null;
 const contentKeys = () => [...VIZ_KEYS, ...media.map(m => m.key), ...(webcam ? ['webcam'] : []), ...(screenCap ? ['screen'] : [])];
 function contentInfo(k) {
   if (VIZ[k]) return { name: VIZ[k].name, title: VIZ[k].title, icon: VIZ[k].icon };
@@ -212,7 +228,7 @@ function handleFiles(files, target) {
   let first = true;
   for (const f of files) {
     if (f.type.startsWith('video/')) {
-      const m = addVideo(f);
+      const m = addVideo(f); saveToLibrary(f, m);
       const w = target && first ? target : wins[(media.length - 1) % wins.length];
       if (w) setContent(w, m.key); else openContent(m.key);
       first = false;
