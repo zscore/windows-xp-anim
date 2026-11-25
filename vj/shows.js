@@ -58,6 +58,8 @@ window.SHOWS = (() => {
       targets: () => [],
       // Things that can be drawn with drawImage / used as a texture: [{ key, name, el }] (webcam, loaded videos, the desktop).
       sources: () => [],
+      // The desktop's ghost cursors, in stage coordinates: [{ x, y, click }] (click jumps to 1 on a click, then decays). Empty in manual mode.
+      cursors: () => [],
       flash() {}, shake() {}, invert() {}, status() {},
     },
   };
@@ -222,6 +224,7 @@ window.SHOWS = (() => {
       Object.assign(SHOWS.env, {
         targets: () => C.wins.filter(w => !w.min).map(w => ({ x: w.cur.x, y: w.cur.y, w: w.cur.w, h: w.cur.h, key: w.content,
           hit: s => { w.pulse = Math.max(w.pulse, s); w.glitch = Math.max(w.glitch, s * 0.7); } })),
+        cursors: () => (C.cursors ? C.cursors() : []),
         sources: () => [...C.media().map(m => ({ key: m.key, name: m.name, el: m.el })), { key: 'desktop', name: 'The desktop', el: C.comp }],
         flash: s => C.fx.flash(s), shake: s => C.fx.shake(s), invert: () => C.fx.invert(), status: m => C.status(m),
       });

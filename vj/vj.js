@@ -677,10 +677,15 @@ function ripple(x, y) {
 
 // ---------- actions ----------
 let flash = 0, shake = 0, invUntil = 0;
+// Photosensitive safety: full-screen flashes and inverts are capped at 3 per second (the WCAG / broadcast limit),
+// whatever fires them (strobe, beat repeat, trigger rows, shows). A flash inside the gap is dropped, not queued.
+const FLASH_GAP = 1 / 3;
+let flashAt = -9, invAt = -9;
+function bang(v) { if (T - flashAt < FLASH_GAP) return; flash = Math.max(flash, v); flashAt = T; }
 const ACT = {
   pulse: s => wins.forEach(w => (w.pulse = Math.max(w.pulse, s))),
-  flash: s => (flash = Math.max(flash, 0.25 + 0.6 * s)),
-  invert: () => (invUntil = T + 0.09),
+  flash: s => bang(0.25 + 0.6 * s),
+  invert: () => { if (T - invAt < FLASH_GAP) return; invAt = T; invUntil = T + 0.09; },
   focus: () => { if (!wins.length) return; active = (active + 1) % wins.length; wins[active].z = ++zTop; updateTasks(); },
   layout: () => { S.layout = LAYOUTS[(LAYOUTS.indexOf(S.layout) + 1) % LAYOUTS.length]; folderPat = (folderPat + 1) % PATS.length; layoutSeed++; ringTurn++; relayout(); syncUI(); save(); },
   rotate: () => { rot++; ringTurn++; layoutSeed++; relayout(); },
@@ -812,13 +817,14 @@ function frame() {
   for (const k in MODS) M[k] = (H.kill ? 0 : srcVal(S.mods[k].src) * S.mods[k].amt) + (bias[k] || 0);
   const X = { dt, t: T, speed: 0.6 + M.vizSpeed * 1.6, stage: null, scr: S.scr.mirror, text: TXT, wa: S.wa };
   if (wins.some(w => w.content === 'mirror' && !w.min)) { buildComposite(); X.stage = comp; }
-  SHOWS.host.frame(dt, X, M);
+  if (!H.freeze) SHOWS.host.frame(dt, X, M);
   const settleK = 1 - Math.exp(-dt * 11), q = (S.pixel ? 0.5 : 1) * Math.max(0.5, stageScale);
   const updStatus = T - statT > 0.25; if (updStatus) statT = T;
 
   wins.forEach((w, idx) => {
     if (w.min !== w.hid) { w.el.style.display = w.min ? 'none' : ''; w.hid = w.min; }
     if (w.min) return;
+    if (H.freeze) { w.born += dt; if (w.roll != null) w.roll += dt; return; } // Freeze: windows hold still too
     let moving = false;
     for (const p of ['x', 'y', 'w', 'h']) { const d = w.tgt[p] - w.cur[p]; w.cur[p] += d * settleK; if (Math.abs(d) > 1.5) moving = true; }
     w.pulse *= Math.exp(-dt * 8); w.glitch *= Math.exp(-dt * 6);
@@ -853,16 +859,19 @@ function frame() {
     }
   });
 
-  trailFrame(dt);
-  AERO.frame(dt, A, { wall: S.wall, bubbles: S.bubbles });
-  SHOWS.host.post(X);
+  if (updStatus) syncPads();
+  if (!H.freeze) {
+    trailFrame(dt);
+    AERO.frame(dt, A, { wall: S.wall, bubbles: S.bubbles });
+    SHOWS.host.post(X);
+  }
   loopFrame(dt);
   extrasFrame(dt, X);
 
   for (let i = curs.length - 1; i >= 0; i--) {
     const c = curs[i];
     if (T > c.life) { removeCursor(c); continue; }
-    if (H.freeze) continue;
+    if (H.freeze) { c.t0 += dt; c.life += dt; continue; } // resume where it stopped
     const u = clamp((T - c.t0) / c.dur), e = easeIO(u);
     c.x = lerp(c.sx, c.tx, e); c.y = lerp(c.sy, c.ty, e);
     if (u >= 1 && T > c.t0 + c.dur + c.wait) aim(c, spot());
@@ -873,13 +882,15 @@ function frame() {
   }
 
   for (let i = fx.length - 1; i >= 0; i--) {
-    const f = fx[i], u = (T - f.t0) / f.life;
+    const f = fx[i];
+    if (H.freeze) { f.t0 += dt; continue; }
+    const u = (T - f.t0) / f.life;
     if (u >= 1) { f.el.remove(); fx.splice(i, 1); } else f.upd(u, f);
   }
 
   flash *= Math.exp(-dt * 9); shake *= Math.exp(-dt * 10);
   D.flash.style.opacity = flash.toFixed(3);
-  const sh = shake + M.camShake, z = 1 + M.camZoom * 0.05;
+  const sh = H.freeze ? 0 : shake + M.camShake, z = 1 + M.camZoom * 0.05;
   D.world.style.transform = `translate(${((Math.random() - 0.5) * sh * 24).toFixed(1)}px,${((Math.random() - 0.5) * sh * 16).toFixed(1)}px) scale(${z.toFixed(4)})`;
   D.stage.classList.toggle('inv', T < invUntil || H.inv);
   D.desk.style.filter = `hue-rotate(${Math.round(M.wallHue * 180)}deg) brightness(${(0.75 + M.wallBright * 0.6).toFixed(2)}) saturate(${(1 + M.wallHue * 0.5).toFixed(2)})`;
@@ -1458,7 +1469,7 @@ Technical information:
 
 Beginning dump of physical memory`;
 function drop(k) {
-  flash = Math.max(flash, 0.4 + 0.6 * k); shake = Math.max(shake, k); wins.forEach(w => (w.pulse = 1 + k));
+  bang(0.4 + 0.6 * k); shake = Math.max(shake, k); wins.forEach(w => (w.pulse = 1 + k));
   if (k < 0.25) return; // a short hold is only a flash
   ACT.layout(); ACT.dolphin(1); ACT.marquee(1);
   for (let i = 0; i < 8 * k; i++) spawnFolder(1);
@@ -1526,7 +1537,7 @@ function perfFrame(dt) {
     perfStep = step;
     if (repeat && step % repeat.every === 0) MT[repeat.id]?.trig(repeat.s);
     if (H.aval && step % 2 === 0) avals.push(spawnError(1, 999));
-    if (H.strobe) flash = 0.9;
+    if (H.strobe && step % 4 === 0) bang(0.9); // on the beat: 2 Hz at 120 BPM, and bang() never lets it pass 3 Hz
   }
   if (solEnd && (T > solEnd || wins.every(w => !w.sol || w.sol.done))) { solEnd = 0; wins.forEach(w => { if (w.sol) { w.sol = null; w.born = T; } }); }
 }
@@ -1630,7 +1641,7 @@ for (let n = 1; n <= 8; n++) MT['win:' + n] = { label: `Solo window ${n} on/off`
   trig: () => { const w = wins[n - 1]; if (!w) return; solo = solo === w ? null : w; if (solo) { w.min = false; setActive(w); } relayout(); } };
 for (let n = 1; n <= 8; n++) MT['loop:' + n] = { label: `Mute loop layer ${n} on/off`, short: 'Mute loop ' + n, g: 'sel',
   trig: () => { const L = LOOP.layers[n - 1]; if (!L) return; L.muted = !L.muted; if (L.muted && L.press) loopDispatch(L, { type: 'up', x: L.x, y: L.y, button: 0 }); syncLoopUI(); } };
-A.on('bar', () => { if (!pendingScene) return; const n = pendingScene; pendingScene = 0; loadProject(store.get('xpvj.p' + n), `Scene ${n}`); syncUI(); flash = Math.max(flash, 0.5); });
+A.on('bar', () => { if (!pendingScene) return; const n = pendingScene; pendingScene = 0; loadProject(store.get('xpvj.p' + n), `Scene ${n}`); syncUI(); bang(0.5); });
 const tgtShort = id => (MT[id] ? MT[id].short || MT[id].label : '—');
 const KEY_DEF = ['hit:kick', 'act:dolphin', 'hit:snare', 'act:bubbles', 'hit:hat', 'act:flash', 'act:invert', 'act:glitch', 'act:clone', 'act:error', 'act:marquee', 'act:folder'];
 const PAD_DEF = ['act:layout', 'act:rotate', 'act:shuffle', 'act:focus', 'random', 'act:step', 'tap', 'rec',
@@ -1909,7 +1920,7 @@ A.on('bar', () => {
   sceneBars = 0;
   const have = [1, 2, 3, 4, 5, 6].filter(n => store.get('xpvj.p' + n)); if (have.length < 2) return;
   sceneAt = have[(have.indexOf(sceneAt) + 1) % have.length];
-  loadProject(store.get('xpvj.p' + sceneAt), `Scene ${sceneAt} (auto-cycle)`); flash = Math.max(flash, 0.3);
+  loadProject(store.get('xpvj.p' + sceneAt), `Scene ${sceneAt} (auto-cycle)`); bang(0.3);
 });
 // Project files: the current project plus the six presets, as one JSON file.
 function exportProject() {
@@ -1967,11 +1978,27 @@ function buildExtras() {
   pads.addEventListener('pointerdown', e => {
     const b = e.target.closest('[data-pp]'); if (!b || e.button !== 0) return;
     const t = MT[b.dataset.pp]; t.trig(1);
+    if (b.classList.contains('idle')) status(`${t.short || t.label}: ${b.title.split(' — ')[1] || 'nothing for it to act on yet.'}`);
+    if (t.rec && !t.g) lastAct = { id: b.dataset.pp, s: 1 }; // what Beat repeat re-fires, same as a MIDI hit
     if (!t.off || b.classList.contains('on')) return;
     b.classList.add('on'); try { b.setPointerCapture(e.pointerId); } catch {} // looper replays use synthetic pointer ids
     const up = ev => { if (ev.pointerId !== e.pointerId) return; b.classList.remove('on'); t.off(); for (const n of ['pointerup', 'pointercancel']) b.removeEventListener(n, up); };
     for (const n of ['pointerup', 'pointercancel']) b.addEventListener(n, up);
   });
+}
+// Pads that have nothing to act on right now are dimmed (still clickable), with the reason in the tooltip.
+const NEEDS_WIN = new Set(['smear', 'gravity', 'sol', 'act:pulse', 'act:focus', 'act:rotate', 'act:shuffle', 'act:step', 'act:glitch', 'act:stutter', 'act:maxi', 'act:roll']);
+function padIdle(id) {
+  if (NEEDS_WIN.has(id) && !wins.some(w => !w.min)) return 'needs at least one open window (Windows count in Layout).';
+  if (id === 'kill' && !Object.values(S.matrix).some(r => r.length) && !Object.values(S.mods).some(m => m.src !== 'none')) return 'mutes trigger rows and modulation, and this project has none.';
+  return '';
+}
+function syncPads() {
+  const pads = $('perfpads'); if (!pads) return;
+  for (const b of pads.querySelectorAll('[data-pp]')) {
+    const why = padIdle(b.dataset.pp), t = MT[b.dataset.pp], tip = why ? `${t.label} — ${why}` : t.label;
+    b.classList.toggle('idle', !!why); if (b.title !== tip) b.title = tip;
+  }
 }
 function syncExtras() {
   setText(S.text);
@@ -1986,7 +2013,8 @@ if (location.protocol === 'file:') D.filewarn.hidden = false;
 buildPanel();
 SHOWS.host.boot({ D, $, A, WALLS, wins, comp, buildComposite, save, status, openContent, openUtil, later, fillWinMenu, REC_KEYS, S: () => S,
   media: () => [...media, webcam, screenCap].filter(Boolean),
-  fx: { flash: s => (flash = Math.max(flash, s)), shake: s => (shake = Math.max(shake, s)), invert: () => ACT.invert() },
+  cursors: () => (S.manual ? [] : curs.map(c => ({ x: c.x, y: c.y, click: c.click }))),
+  fx: { flash: s => bang(s), shake: s => (shake = Math.max(shake, s)), invert: () => ACT.invert() },
   setWall: k => { S.wall = k; applyScene(); syncUI(); save(); } });
 buildExtras();
 initMidi();
