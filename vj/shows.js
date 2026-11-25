@@ -99,7 +99,7 @@ window.SHOWS = (() => {
     tables(MODS, ACTS) {
       const pbody = document.querySelector('#panel .pbody'), before = pbody?.querySelector('#fs-trig');
       for (const d of defs()) {
-        for (const [k, m] of Object.entries(d.mods || {})) MODS[id(d, k)] = m;
+        for (const [k, m] of Object.entries(d.mods || {})) MODS[id(d, k)] = [m[0], m[1], m[2], d.name + ' show'];
         for (const [k, a] of Object.entries(d.acts || {})) if (!isHold(a)) ACTS[id(d, k)] = `${d.name}: ${a.label}`;
         const fs = fieldsets[d.key] = document.createElement('fieldset'); fs.id = 'fs-show-' + d.key; fs.className = 'showfs'; fs.innerHTML = `<legend>${esc(d.name)}</legend>`;
         pbody?.insertBefore(fs, before || null);

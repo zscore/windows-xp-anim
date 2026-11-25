@@ -93,6 +93,7 @@ table.mx td:first-child { text-align: left; white-space: nowrap; }
 table.mx tr:hover td { background: #eef3fc; }
 table.mx th.lamp { transition: background .05s; border-radius: 3px; }
 table.mx th.lamp.on { background: #ffd34d; color: #000; }
+table.mx tr.grp td, table.mx tr.grp:hover td { background: #dfe8f7; color: #0a246a; font-weight: bold; padding: 3px 4px; white-space: normal; }
 table.md td:nth-child(2) select { width: 82px; }
 table.md td:nth-child(3) input { width: 100%; }
 #vids .vid, #looplayers .vid { display: flex; align-items: center; gap: 6px; margin: 3px 0; }

@@ -37,13 +37,16 @@ trackWin(window);
 
 // ---------- settings ----------
 const MOD_SRC = ['none', 'sub', 'bass', 'lowmid', 'mid', 'himid', 'high', 'level', 'kick', 'snare', 'hat', 'beat', 'lfo', 'bend', 'note'];
+// [label, default source, default amount, group]. The group says which element on screen the parameter moves;
+// the Modulation table is headed by it. Shows add their own under the show's name (SHOWS.host.tables).
 const MODS = {
-  winPulse: ['Window pulse', 'bass', 0.5], camZoom: ['Camera zoom', 'none', 0.3], camShake: ['Camera shake', 'none', 0.2],
-  wallHue: ['Wallpaper hue', 'mid', 0.35], wallBright: ['Wallpaper brightness', 'level', 0.5], titleHue: ['Title bar hue', 'himid', 0.3],
-  vizSpeed: ['Visualizer speed', 'level', 0.6], vizGlitch: ['Visualizer glitch', 'none', 0.25],
-  vidBright: ['Video brightness', 'kick', 0.5], vidZoom: ['Video zoom punch', 'kick', 0.4], vidSat: ['Video saturation', 'mid', 0.4], vidHue: ['Video hue', 'none', 0.5],
-  crt: ['CRT scanlines', 'high', 0.3], cursorJitter: ['Cursor jitter', 'none', 0.5],
-  iconBounce: ['Desktop icon bounce', 'none', 0.6],
+  camZoom: ['Camera zoom', 'none', 0.3, 'Whole screen'], camShake: ['Camera shake', 'none', 0.2, 'Whole screen'], crt: ['CRT scanlines', 'high', 0.3, 'Whole screen'],
+  wallHue: ['Wallpaper hue', 'mid', 0.35, 'Wallpaper'], wallBright: ['Wallpaper brightness', 'level', 0.5, 'Wallpaper'],
+  iconBounce: ['Desktop icon bounce', 'none', 0.6, 'Desktop icons'],
+  cursorJitter: ['Cursor jitter', 'none', 0.5, 'Cursors'],
+  winPulse: ['Window pulse', 'bass', 0.5, 'All windows'], titleHue: ['Title bar hue', 'himid', 0.3, 'All windows'], vizGlitch: ['Glitch', 'none', 0.25, 'All windows'],
+  vizSpeed: ['Visualizer speed', 'level', 0.6, 'Visualizer windows'],
+  vidBright: ['Video brightness', 'kick', 0.5, 'Video, webcam and screen share windows'], vidZoom: ['Video zoom punch', 'kick', 0.4, 'Video, webcam and screen share windows'], vidSat: ['Video saturation', 'mid', 0.4, 'Video, webcam and screen share windows'], vidHue: ['Video hue', 'none', 0.5, 'Video, webcam and screen share windows'],
 };
 const ACTS = {
   pulse: 'Window pulse', flash: 'Flash', invert: 'Invert', focus: 'Focus next window', layout: 'Next layout', rotate: 'Rotate windows',
@@ -1067,7 +1070,8 @@ function buildPanel() {
   $('layout').innerHTML = LAYOUTS.map((l, i) => `<option value="${l}">${i + 1}. ${l}</option>`).join('');
   $('mx').innerHTML = `<tr><th></th>${TRIGS.map(([k, l]) => `<th class="lamp" data-lamp="${k}">${l}</th>`).join('')}</tr>` +
     Object.entries(ACTS).map(([a, label]) => `<tr><td>${label}</td>${TRIGS.map(([k]) => `<td><input type="checkbox" data-t="${k}" data-a="${a}"></td>`).join('')}</tr>`).join('');
-  $('mods').innerHTML = Object.entries(MODS).map(([k, [label]]) => `<tr><td>${label}</td><td><select data-ms="${k}">${MOD_SRC.map(s => `<option>${s}</option>`).join('')}</select></td><td><input type="range" data-ma="${k}" min="0" max="1.5" step="0.05"></td></tr>`).join('');
+  let modGrp; // a heading row each time the element changes
+  $('mods').innerHTML = Object.entries(MODS).map(([k, [label, , , grp]]) => `${grp !== modGrp ? `<tr class="grp"><td colspan="3">${modGrp = grp}</td></tr>` : ''}<tr><td>${label}</td><td><select data-ms="${k}">${MOD_SRC.map(s => `<option>${s}</option>`).join('')}</select></td><td><input type="range" data-ma="${k}" min="0" max="1.5" step="0.05"></td></tr>`).join('');
   $('camfx').innerHTML = Object.entries(AERO.CAM_FX).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
   $('starters').innerHTML = Object.entries(STARTERS).map(([k, s]) => `<button class="xp-button" data-start="${k}">${s.name}</button>`).join('') + (store.get('xpvj.prev') ? '<button class="xp-button" data-start="prev">Previous session</button>' : '');
   $('presets').innerHTML = [1, 2, 3, 4, 5, 6].map(i => `<button class="xp-button" data-p="${i}">${i}</button>`).join('');
@@ -1636,7 +1640,7 @@ Object.assign(MT, {
   manual: { label: 'Manual mouse on/off', short: 'Manual mouse', trig: () => setManual(!S.manual) },
   aero: { label: 'Aero theme on/off', short: 'Aero theme', trig: () => { S.theme = S.theme === 'aero' ? 'luna' : 'aero'; applyScene(); syncUI(); save(); } },
 });
-for (const [k, [label]] of Object.entries(MODS)) MT['bias:' + k] = { label, knob: v => (bias[k] = v) };
+for (const [k, [label, , , grp]] of Object.entries(MODS)) MT['bias:' + k] = { label: k.includes('.') ? `${grp.replace(/ show$/, '')}: ${label}` : label, knob: v => (bias[k] = v) }; // a show's mods carry its name: two shows have a "Camera punch"
 Object.assign(MT, {
   gain: { label: 'Input gain', knob: v => { S.gain = Math.round(v * 80) / 20; A.setGain(S.gain); $('gain').value = S.gain; $('gainv').textContent = S.gain.toFixed(2); save(); } },
   bubbles: { label: 'Ambient bubbles', knob: v => { const p = knobSeen.bubbles; if (p != null && v > 0 && v < 1 && Math.abs(v - p) < 0.03) return; /* a resting knob jitters; that must not undo the slider */ knobSeen.bubbles = v; if (p == null && v > 0) return; /* first message only tells us where the knob sits */ S.bubbles = v; $('bubbles').value = v; save(); } },
