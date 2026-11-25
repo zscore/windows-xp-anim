@@ -240,10 +240,10 @@ function mkWin(i) {
   bClose.addEventListener('click', () => removeWin(w));
   w.mbar.addEventListener('click', e => { const i = e.target.closest('[data-m]')?.dataset.m; if (i == null) return; if (wmenu?.w === w && wmenu.i === +i) closeWinMenu(); else openWinMenu(w, +i); });
   w.mbar.addEventListener('pointerover', e => { const i = e.target.closest('[data-m]')?.dataset.m; if (i != null && wmenu?.w === w && wmenu.i !== +i) openWinMenu(w, +i); });
-  el.addEventListener('click', e => { const li = e.target.closest('.wmenu li[data-j]'); if (!li || wmenu?.w !== w) return; wmenu.items[li.dataset.j].run(); save(); fillWinMenu(); });
+  el.addEventListener('click', e => { const li = e.target.closest('.wmenu li[data-j]'); if (!li || wmenu?.w !== w) return; wmenu.items[li.dataset.j].run(); save(); fillWinMenu(); followScr(w.content); syncScr(); });
   el.addEventListener('input', e => {
     const inp = e.target.closest('.wmenu input'); if (!inp || wmenu?.w !== w) return;
-    const it = wmenu.items[inp.dataset.j]; it.set(+inp.value); inp.nextElementSibling.textContent = it.fmt(+inp.value); save();
+    const it = wmenu.items[inp.dataset.j]; it.set(+inp.value); inp.nextElementSibling.textContent = it.fmt(+inp.value); save(); followScr(w.content); syncScr();
   });
   attachDrag(el, () => w.tgt, r => { w.tgt = r; w.cur = { ...r }; w.max = null; }, () => setActive(w));
   el.addEventListener('dragover', e => e.preventDefault());
@@ -254,7 +254,7 @@ function mkWin(i) {
 function setContent(w, k) {
   w.content = k; w.ready = false;
   const inf = contentInfo(k); w.ttl.textContent = inf.title; w.ic.src = AS(inf.icon);
-  S.contents[w.i] = k; save(); updateTasks(); syncSlots(); syncWinMenu(w);
+  S.contents[w.i] = k; save(); updateTasks(); syncSlots(); syncWinMenu(w); followScr(k);
 }
 
 // ---------- in-window menus: webcam filter, screen share / Screen Mirror motion ----------
@@ -285,6 +285,31 @@ function winMenus(k) {
     { t: 'Picture', items: () => [...sl(['hue', 'sat', 'trail']), { sep: 1 }, { label: 'Flip horizontally', on: S.scr[k].flip, run: () => (S.scr[k].flip = !S.scr[k].flip) }] },
     { t: 'Presets', items: () => [...Object.entries(SCR_PRESETS).map(([n, p]) => ({ label: n, on: Object.keys(p).every(q => S.scr[k][q] === p[q]), run: () => (S.scr[k] = { ...p }) })),
       { sep: 1 }, { label: 'Reset', run: () => (S.scr[k] = { ...AERO.SCR_DEF[k] }) }] }];
+}
+// The same settings in the control panel (fs-scr), for whichever of the two the "Adjust" picker shows.
+let scrK = 'mirror';
+const followScr = k => { if ((k === 'screen' || k === 'mirror') && scrK !== k) { scrK = k; syncScr(); } }; // the picker follows the window you're working with
+function buildScr() {
+  $('scrrows').innerHTML = Object.entries(SCR_P).map(([p, [label, min, max, step]]) => `<div class="row"><span class="l">${label}</span><input type="range" data-scr="${p}" min="${min}" max="${max}" step="${step}"><span class="v" data-scrv="${p}"></span></div>`).join('');
+  $('scrpre').innerHTML = Object.keys(SCR_PRESETS).map(n => `<button class="xp-button" data-scrp="${esc(n)}">${esc(n)}</button>`).join('') + '<button class="xp-button" data-scrp="">Reset</button>';
+  const set = (fn) => { fn(S.scr[scrK]); syncScr(); fillWinMenu(); save(); };
+  $('scrk').addEventListener('change', e => { scrK = e.target.value; syncScr(); });
+  $('scrrows').addEventListener('input', e => { const p = e.target.dataset.scr; if (p) set(c => (c[p] = +e.target.value)); });
+  $('scrflip').addEventListener('change', e => set(c => (c.flip = e.target.checked)));
+  $('scrpre').addEventListener('click', e => {
+    const n = e.target.dataset.scrp; if (n == null) return;
+    S.scr[scrK] = { ...(n ? SCR_PRESETS[n] : AERO.SCR_DEF[scrK]) }; syncScr(); fillWinMenu(); save();
+  });
+}
+function syncScr() {
+  const c = S.scr[scrK]; if (!c) return;
+  $('scrk').value = scrK; $('scrflip').checked = !!c.flip;
+  for (const [p, [, , , , fmt]] of Object.entries(SCR_P)) {
+    const r = Q1(`[data-scr="${p}"]`); if (!r) continue;
+    if (r.ownerDocument.activeElement !== r) r.value = c[p];
+    Q1(`[data-scrv="${p}"]`).textContent = fmt(c[p]);
+  }
+  QA('[data-scrp]').forEach(b => { const p = SCR_PRESETS[b.dataset.scrp]; b.classList.toggle('on', !!p && Object.keys(p).every(q => c[q] === p[q])); });
 }
 let wmenu = null; // the open dropdown: { w, i, el, items }
 function closeWinMenu() { if (!wmenu) return; wmenu.el.remove(); wmenu.w.mbar.querySelector('.hl')?.classList.remove('hl'); wmenu = null; }
@@ -438,6 +463,7 @@ function renderExplorer() {
 }
 function applyExRect() { const r = EX.rect; Object.assign(EX.el.style, { transform: `translate(${r.x}px,${r.y}px)`, width: r.w + 'px', height: r.h + 'px' }); }
 function openExplorer(path = 'root') {
+  if (path === 'cp' && ctlWin) { focusCtl(); return; } // the control panel is in its own window: go there, keep the stage clean
   if (!EX.el) {
     EX.el = mk('div', 'xp-window xwin'); D.xlayer.append(EX.el);
     attachDrag(EX.el, () => EX.rect, r => { EX.rect = r; EX.max = null; applyExRect(); }, () => (EX.el.style.zIndex = ++uz));
@@ -451,7 +477,8 @@ function openExplorer(path = 'root') {
     });
     EX.el.addEventListener('dblclick', e => {
       const it = exItems[e.target.closest('[data-n]')?.dataset.n]; if (!it) return;
-      if (it.go) { EX.back.push(EX.path); EX.path = it.go; renderExplorer(); } else it.run();
+      if (it.go === 'cp' && ctlWin) focusCtl();
+      else if (it.go) { EX.back.push(EX.path); EX.path = it.go; renderExplorer(); } else it.run();
     });
     EX.el.addEventListener('contextmenu', e => e.preventDefault());
   }
@@ -903,9 +930,18 @@ function openCtlWin() {
   d.close();
   setCtlMode('panel'); ctlPrev = prev;
   ctlWin = w; d.body.append(PANEL); toggleUI(false);
+  if (EX.open && EX.path === 'cp') { EX.el.style.display = 'none'; EX.open = false; }
+  D.startmenu.hidden = true;
   w.addEventListener('keydown', onKey); trackWin(w);
   w.addEventListener('pagehide', () => { if (ctlWin === w) { dockCtl(); setCtlMode(ctlPrev); } });
   status('Controls are in their own window: drag it to your second screen. Close it (or press K) to bring them back.');
+}
+// Bring the controls window forward, optionally scrolled to one section (a fieldset id).
+function focusCtl(fs) {
+  if (!ctlWin) return;
+  ctlWin.focus();
+  const el = fs && ctlWin.document.getElementById(fs);
+  if (el) { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); el.animate([{ outline: '3px solid #316ac5' }, { outline: '3px solid transparent' }], { duration: 1200 }); }
 }
 function dockCtl() {
   if (!ctlWin) return;
@@ -1044,6 +1080,7 @@ function buildPanel() {
     $(id).addEventListener('change', e => { S[key] = e.target.checked; applyScene(); save(); });
   $('manualc').addEventListener('change', e => setManual(e.target.checked));
   $('screen').addEventListener('click', toggleScreen);
+  buildScr();
   $('theme').addEventListener('change', e => { S.theme = e.target.value; applyScene(); save(); });
   $('wall').addEventListener('change', e => { S.wall = e.target.value; applyScene(); save(); });
   $('bubbles').addEventListener('input', e => { S.bubbles = +e.target.value; save(); });
@@ -1117,7 +1154,7 @@ function syncUI() {
   $('autolayout').checked = S.matrix.bar.includes('layout'); $('swarmc').checked = S.cursors > 1;
   $('pixel').checked = S.pixel; $('crtc').checked = S.crt; $('iconsc').checked = S.icons; $('taskc').checked = S.taskbar; $('manualc').checked = S.manual; $('theme').value = S.theme; $('wall').value = S.wall; $('bubbles').value = S.bubbles; $('camfx').value = S.camFx;
   QA('[data-p]').forEach(b => b.classList.toggle('has', !!store.get('xpvj.p' + b.dataset.p)));
-  syncExtras();
+  syncScr(); syncExtras();
 }
 function applyScene() {
   D.stage.classList.toggle('manual', S.manual); D.stage.classList.toggle('aero', S.theme === 'aero');
@@ -1198,7 +1235,7 @@ const UTILS = {
   fx: { title: 'Conference Call', icon: 'icon-internet', desc: 'Echo, dropouts, howl', fs: ['fs-fx'], w: 380, h: 440 },
   aero: { title: 'Display Properties', icon: 'icon-settings', desc: 'Aero, wallpaper, cursors', fs: ['fs-aero', 'fs-scene'], w: 390, h: 470 },
   wins: { title: 'Window Manager', icon: 'icon-computer', desc: 'Layouts and contents', fs: ['fs-windows'], w: 380, h: 470 },
-  media: { title: 'Media Library', icon: 'icon-folder-pictures', desc: 'Videos, webcam, screen', fs: ['fs-media'], w: 360, h: 260 },
+  media: { title: 'Media Library', icon: 'icon-folder-pictures', desc: 'Videos, webcam, screen', fs: ['fs-media', 'fs-scr'], w: 380, h: 520 },
   trig: { title: 'Trigger Matrix', icon: 'icon-search', desc: 'Hits → actions', fs: ['fs-trig'], w: 360, h: 560 },
   mods: { title: 'Modulation', icon: 'icon-network', desc: 'Bands → parameters', fs: ['fs-mods'], w: 360, h: 430 },
   midi: { title: 'MIDI Controller', icon: 'icon-drive', desc: 'Pads, keys, knobs', fs: ['fs-midi'], w: 370, h: 230 },
@@ -1224,6 +1261,7 @@ function mkUtil(k, i) {
   u.el.style.display = 'none'; D.xlayer.append(u.el);
 }
 function openUtil(k) {
+  if (ctlWin) { focusCtl(UTILS[k]?.fs[0]); return; } // don't pull the controls back onto the perform window
   if (S.ctlMode !== 'desktop') setCtlMode('desktop', []);
   const u = UTILS[k]; u.open = true; u.min = false; u.el.style.display = ''; u.el.style.zIndex = ++uz;
   D.stage.classList.remove('hideutil'); updateTasks();

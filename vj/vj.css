@@ -89,6 +89,7 @@ table.md td:nth-child(3) input { width: 100%; }
 .keys b { display: inline-block; min-width: 22px; color: #000; }
 .presets .xp-button { width: 40px; }
 .presets .xp-button.has { font-weight: bold; }
+#scrpre .xp-button.on { font-weight: bold; background: #ffd34d; }
 #dropzone { position: fixed; inset: 0; display: none; place-items: center; z-index: 100; background: rgba(49,106,197,.35); color: #fff; font: bold 28px "Trebuchet MS", sans-serif; text-shadow: 1px 1px 3px #000; pointer-events: none; }
 body.dragging #dropzone { display: grid; }
 
