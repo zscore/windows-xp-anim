@@ -17,7 +17,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 // Cache every stage element now: after a pop-out they live in another document.
 const D = {};
-for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'splash', 'clock', 'traybpm', 'splashmsg', 'filewarn', 'xlayer', 'aerobg', 'aerofx', 'startmenu', 'ghosts'])
+for (const id of ['view', 'stage', 'world', 'desk', 'icons', 'folders', 'wins', 'errors', 'marqs', 'tasks', 'cursors', 'crt', 'flash', 'clock', 'traybpm', 'filewarn', 'xlayer', 'aerobg', 'aerofx', 'startmenu', 'ghosts'])
   D[id] = document.getElementById(id);
 // Controls can live in the side panel or inside the stage (utility windows), possibly in the pop-out document.
 const PBODY = document.querySelector('#panel .pbody');
@@ -798,7 +798,7 @@ function dockCtl() {
 window.addEventListener('pagehide', () => ctlWin?.close());
 
 // ---------- audio sources ----------
-function status(msg) { $('status').textContent = msg; D.splashmsg.textContent = msg; }
+function status(msg) { $('status').textContent = msg; }
 async function startSource(src, file) {
   try {
     if (src === 'file' && !file) { pickFile(false); return; }
@@ -814,7 +814,6 @@ async function startSource(src, file) {
     else if (src === 'file') { await A.useFile(file, file.name); A.el.loop = true; }
     A.setGain(S.gain);
     status('Listening: ' + A.srcName);
-    D.splash.classList.add('hide');
     refreshDevices();
   } catch (e) { status('⚠ ' + (e.message || e)); }
 }
@@ -1445,7 +1444,7 @@ D.folders.addEventListener('dblclick', e => { if (e.target.closest('.folder')) o
 D.stage.addEventListener('pointerdown', e => { if (S.manual && e.button === 0) { const p = toStage(e); ripple(p.x, p.y); } }, true);
 applyAll();
 syncMediaUI();
-if (S.ctlMode === 'desktop') setCtlMode('desktop');
+if (S.ctlMode === 'desktop') setCtlMode('desktop', ['audio']);
 fit();
 requestAnimationFrame(frame);
 window.XPVJ = { A, S, wins, curs, fire, ACT, MIDI, midiIn }; // console access for tinkering

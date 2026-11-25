@@ -46,14 +46,6 @@ body.popped #poppedmsg { display: grid; }
 #stage.blackout #black { opacity: 1; }
 #stage.inv #world, #stage.inv #cursors { filter: invert(1) hue-rotate(180deg); }
 
-#splash { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 20, 80, .35); z-index: 10; }
-#splash.hide { display: none; }
-#splash .xp-window { width: 440px; }
-#splash .xp-body { display: flex; flex-direction: column; gap: 10px; }
-#splash .srcs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#splash .xp-button { height: 30px; }
-#splash .warn { color: #a00; }
-#splash .msg { min-height: 14px; color: #333; }
 
 /* ---------- control panel ---------- */
 #panel { position: fixed; top: 6px; right: 6px; bottom: 6px; width: 378px; display: none; z-index: 50; }
@@ -144,6 +136,7 @@ body.dragging #dropzone { display: grid; }
 .ubody fieldset { background: #f6f5ee; }
 #stage.aero .ubody { background: rgba(255,255,255,.72); margin: 0 6px 6px; }
 #stage.aero .ubody fieldset { background: rgba(255,255,255,.5); border-color: rgba(255,255,255,.8); }
+#filewarn { color: #a00; }
 #stage.hideutil .uwin { display: none !important; }
 #stage.deskctl { cursor: var(--cur-arrow), default; }
 #stage.deskctl .ubody input[type=range], #stage.deskctl .ubody select, #stage.deskctl .ubody .xp-button { cursor: inherit; }
@@ -157,7 +150,6 @@ body.dragging #dropzone { display: grid; }
 #stage.aero #startmenu .xp-sm-head, #stage.aero #startmenu .xp-sm-foot { background: linear-gradient(rgba(255,255,255,.3), rgba(0,40,80,.55) 50%, rgba(0,25,50,.7)); }
 #stage.aero #startmenu .xp-sm-right { background: rgba(200,230,250,.6); }
 #tasks .xp-task.util { font-style: italic; }
-#splash .trackpick { min-width: 0; width: 100%; }
 #ghosts { position: absolute; inset: 0; pointer-events: none; }
 .ghost { filter: drop-shadow(0 0 3px rgba(255,255,255,.9)); }
 #looplayers .vid select { max-width: 96px; }
