@@ -1371,7 +1371,7 @@ function toggleStart() {
     <ul class="xp-sm-right"><li data-x="root"><img src="${AS('icon-computer')}">My Computer</li><li data-x="viz"><img src="${AS('icon-folder-open')}">Visualizations</li><li data-x="shows"><img src="${AS('icon-folder-open')}">My Shows</li>
     <li data-x="videos"><img src="${AS('icon-folder-pictures')}">My Videos</li><li data-x="music"><img src="${AS('icon-folder-music')}">My Music</li>
     <li data-x="cp"><img src="${AS('icon-settings')}">Control Panel</li><li data-a="mpk"><img src="${AS('icon-drive')}">MPK Mini Setup</li><li class="sep"></li>
-    <li data-a="screen"><img src="${AS('icon-network')}">${screenCap ? 'Stop screen share' : 'Share screen/tab…'}</li>
+    <li data-a="mirror"><img src="${AS('icon-computer')}">Screen Mirror</li>
     <li data-a="aero"><img src="${AS('icon-internet')}">Go full Aero</li><li data-a="dolphin"><img src="${AS('icon-shield')}">Release a dolphin</li>
     <li data-a="panel"><img src="${AS('icon-logoff')}">${S.ctlMode === 'desktop' ? 'Use side panel' : 'Controls on desktop'}</li>
     <li data-a="ctlwin"><img src="${AS('icon-network')}">Controls in a second window</li></ul></div>
@@ -1383,7 +1383,7 @@ D.startmenu.addEventListener('click', e => {
   D.startmenu.hidden = true;
   const { u, x, a } = t.dataset;
   if (u) openUtil(u); else if (x) openExplorer(x);
-  else ({ mpk: openMpk, ctlwin: openCtlWin, screen: toggleScreen, aero: goAero, dolphin: () => ACT.dolphin(1), panel: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
+  else ({ mpk: openMpk, ctlwin: openCtlWin, mirror: () => openContent('mirror'), aero: goAero, dolphin: () => ACT.dolphin(1), panel: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
     manual: () => setManual(!S.manual), black: () => D.stage.classList.toggle('blackout') })[a]?.();
 });
 
