@@ -65,6 +65,15 @@ body.ui #panel { display: flex; }
 .pbody { flex: 1; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
 fieldset { border: 1px solid #d0d0bf; border-radius: 4px; padding: 4px 8px 8px; margin: 0; }
 legend { color: #0046d5; padding: 0 3px; }
+/* sections collapse from their heading; ● marks one that is doing something; "only what's active" hides the rest */
+.pbody > fieldset > legend, .ubody > fieldset > legend { cursor: pointer; user-select: none; }
+.pbody > fieldset > legend::before, .ubody > fieldset > legend::before { content: '▾ '; }
+fieldset.shut > legend::before { content: '▸ ' !important; }
+fieldset.shut > :not(legend) { display: none !important; }
+fieldset.shut { padding-bottom: 2px; }
+fieldset.live > legend::after { content: ' ●'; color: #2a9d2a; }
+.pbody.onlyact > fieldset:not(.live) { display: none; }
+#stage.deskctl .ubody legend { cursor: inherit; }
 .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 5px 0; }
 .row > .l { width: 92px; flex: none; }
 .row input[type=range] { flex: 1; min-width: 70px; }

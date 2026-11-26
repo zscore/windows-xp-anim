@@ -47,6 +47,9 @@
   <div class="pbody">
     <div class="row"><button class="xp-button" id="todesk" style="flex:1;height:28px"><b>⇱ Put controls on the desktop (K)</b></button></div>
     <div class="row"><button class="xp-button" id="toctl" style="flex:1;height:28px"><b>⧉ Controls in a second window (S)</b></button></div>
+    <div class="row" id="secbar"><button class="xp-button" id="collall" title="Click any section heading to collapse or expand just that one">Collapse all</button><button class="xp-button" id="expall">Expand all</button>
+      <label title="Hide every section that is not doing anything right now. Sections marked ● are active."><input type="checkbox" id="onlyact"> <b>Only what's active</b></label></div>
+    <div id="noact" style="color:#666" hidden>Nothing is active right now. Untick <b>Only what's active</b> to see every section.</div>
     <fieldset id="fs-audio"><legend>Audio input</legend>
       <div class="row">
         <button class="xp-button" data-src="mic">Mic/Line</button>
@@ -131,6 +134,7 @@
         <label><input type="checkbox" id="iconsc"> Desktop icons</label>
         <label><input type="checkbox" id="taskc"> Taskbar</label>
         <label title="Auto cursors and looper ghosts leave a trail, like the mouse setting"><input type="checkbox" id="trailsc"> Pointer trails</label>
+        <label title="Windows leave a fading trail behind them while Orbit is held"><input type="checkbox" id="orbtrailc"> Orbit trails</label>
       </div>
       <div class="row"><button class="xp-button" id="iconarr" title="Desktop icons fly into the next formation ( ; )">Arrange icons (;)</button><button class="xp-button" id="assistbtn" title="The assistant pops up with a tip ( / )">Assistant tip (/)</button></div>
       <div class="row"><button class="xp-button" id="popout">Pop out output (P)</button><button class="xp-button" id="fs">Fullscreen (F)</button></div>
@@ -210,5 +214,6 @@
 <script src="shows/excel.js" onerror="this.remove()"></script>
 <script src="shows/powerline.js" onerror="this.remove()"></script>
 <script src="shows/mandala.js" onerror="this.remove()"></script>
+<script src="shows/sand.js" onerror="this.remove()"></script>
 <script src="vj.js"></script>
 </body></html>

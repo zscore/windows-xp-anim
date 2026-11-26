@@ -84,7 +84,7 @@ const defaults = () => ({
   sens: { kick: 1.4, snare: 1.6, hat: 1.7 }, gain: 1, autoBpm: true, manual: false, theme: 'luna', wall: 'bliss', bubbles: 0, camFx: 'none', camFlip: false, camZoom: 1, ctlMode: 'desktop', loopBars: 0, track: 1, autoNext: false, midi: { src: {}, assign: {} },
   fx: { on: false, monitor: false, vol: 1, ...FX_CLEAR },
   scr: { screen: { ...AERO.SCR_DEF.screen }, mirror: { ...AERO.SCR_DEF.mirror } },
-  text: '', trails: false, autoScene: 0, wa: WA_DEF(),
+  text: '', trails: false, orbTrail: true, autoScene: 0, wa: WA_DEF(),
 });
 const STARTERS = {
   blank: { name: 'Blank project', make: () => ({}) },
@@ -771,7 +771,7 @@ A.on('bar', () => { for (const m of media) m.cue = m.el.currentTime; if (++barN 
 const M = {};
 const knobSeen = {}; // last value each absolute MIDI knob sent
 const bias = {}; // MIDI knob offsets, added on top of the modulation matrix (not saved)
-let midiBend = 0, noteEnv = 0;
+let midiBend = 0, joyUp = 0, joyDn = 0, noteEnv = 0;
 function srcVal(s) {
   switch (s) {
     case 'none': return 0;
@@ -890,7 +890,7 @@ function frame() {
     }
   });
 
-  if (updStatus) { syncPads(); if (MPK.open && showNow() !== MPK.show) renderMpk(); }
+  if (updStatus) { syncPads(); syncSections(); if (MPK.open && showNow() !== MPK.show) renderMpk(); }
   if (!H.freeze) {
     trailFrame(dt);
     AERO.frame(dt, A, { wall: S.wall, bubbles: S.bubbles });
@@ -950,7 +950,7 @@ function popOut() {
   d.close();
   host = d.getElementById('view'); host.append(D.stage);
   document.body.classList.add('popped');
-  outWin.addEventListener('resize', fit); outWin.addEventListener('keydown', onKey); trackWin(outWin);
+  outWin.addEventListener('resize', fit); outWin.addEventListener('keydown', onKey); outWin.addEventListener('keyup', onKeyUp); trackWin(outWin);
   outWin.addEventListener('pagehide', () => { host = D.view; D.view.append(D.stage); document.body.classList.remove('popped'); outWin = null; fit(); requestAnimationFrame(frame); });
   setTimeout(fit, 50); fit();
   outWin.requestAnimationFrame(frame);
@@ -974,7 +974,7 @@ function openCtlWin() {
   ctlWin = w; d.body.append(PANEL); toggleUI(false);
   if (EX.open && EX.path === 'cp') { EX.el.style.display = 'none'; EX.open = false; }
   D.startmenu.hidden = true;
-  w.addEventListener('keydown', onKey); trackWin(w);
+  w.addEventListener('keydown', onKey); w.addEventListener('keyup', onKeyUp); trackWin(w);
   w.addEventListener('pagehide', () => { if (ctlWin === w) { dockCtl(); setCtlMode(ctlPrev); } });
   status('Controls are in their own window: drag it to your second screen. Close it (or press K) to bring them back.');
 }
@@ -1244,10 +1244,14 @@ function randomize() {
 
 // ---------- keyboard + drag/drop ----------
 const REC_KEYS = new Set(['q', 'w', 'e', ' ', 'd', 'u', 'x', 'n', 'g', 'i', 'c', 'b']);
+// Arrow keys hold gravity in that direction (two at once for a diagonal), the same as the Gravity pads.
+const GRAV_KEYS = { arrowdown: 'gravity', arrowup: 'gravu', arrowleft: 'gravl', arrowright: 'gravr' };
+function onKeyUp(e) { const g = GRAV_KEYS[e.key.toLowerCase()]; if (g) H[g] = false; }
 function onKey(e) {
   const t = e.target;
   if (e.metaKey || e.ctrlKey || e.altKey || (t && (t.tagName === 'SELECT' || (t.tagName === 'INPUT' && !['range', 'checkbox'].includes(t.type))))) return;
   const k = e.key.toLowerCase();
+  if (GRAV_KEYS[k]) { if (t?.tagName !== 'INPUT') { H[GRAV_KEYS[k]] = true; e.preventDefault(); } return; } // on a focused slider the arrows still move the slider
   const map = {
     h: () => (S.ctlMode === 'desktop' ? D.stage.classList.toggle('hideutil') : toggleUI()), f: fullscreen, p: popOut, t: () => { A.tap(); S.autoBpm = false; syncUI(); }, y: () => A.resync(),
     ' ': () => ACT.flash(1), b: () => D.stage.classList.toggle('blackout'), i: ACT.invert, g: () => ACT.glitch(1), x: () => ACT.error(1),
@@ -1263,7 +1267,8 @@ function onKey(e) {
   if (map[k]) { e.preventDefault(); map[k](); }
   else if (k >= '1' && k <= '8') { S.layout = LAYOUTS[+k - 1]; solo = null; relayout(); syncUI(); save(); }
 }
-window.addEventListener('keydown', onKey);
+window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp);
+window.addEventListener('blur', () => { for (const g of Object.values(GRAV_KEYS)) H[g] = false; }); // a key released in another app never sends keyup
 window.addEventListener('resize', fit);
 let dragDepth = 0;
 window.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
@@ -1290,6 +1295,39 @@ const UTILS = {
 };
 SHOWS.host.utils(UTILS);
 const FS_ORDER = [...PBODY.querySelectorAll(':scope > fieldset')];
+// Sections: click a heading to collapse it. A section is "live" while it is doing something on stage or to the sound;
+// "Only what's active" hides the rest of the side panel / controls window. Kept apart from the project (xpvj.ui).
+const UI = Object.assign({ shut: {}, onlyActive: false }, store.get('xpvj.ui'));
+const onStage = k => wins.some(w => !w.min && w.content === k);
+const FS_LIVE = {
+  'fs-audio': () => A.srcKind !== 'none',
+  'fs-fx': () => S.fx.on,
+  'fs-windows': () => wins.length > 0,
+  'fs-media': () => media.length > 0 || !!webcam || !!screenCap,
+  'fs-scr': () => onStage('mirror') || onStage('screen'),
+  'fs-aero': () => S.theme === 'aero' || S.wall !== 'bliss' || S.bubbles > 0,
+  'fs-trig': () => Object.values(S.matrix).some(r => r.length),
+  'fs-mods': () => Object.values(S.mods).some(m => m.src !== 'none' && m.amt),
+  'fs-scene': () => S.manual || S.crt || S.cursors > 1,
+  'fs-loop': () => !!LOOP.rec || LOOP.layers.length > 0,
+  'fs-midi': () => MIDI.names.length > 0,
+  'fs-presets': () => S.autoScene > 0,
+  'fs-perf': () => Object.values(H).some(Boolean) || !!saver || !!repeat,
+  'fs-text': () => onStage('notepad') || onStage('wordart'),
+  'fs-wordart': () => onStage('wordart'),
+};
+const fsLive = id => (id.startsWith('fs-show-') ? onStage(id.slice(8)) || S.wall === 'show:' + id.slice(8) : !!FS_LIVE[id]?.());
+function syncSections() {
+  let any = false;
+  for (const f of FS_ORDER) { const live = fsLive(f.id); any = any || live; f.classList.toggle('live', live); f.classList.toggle('shut', !!UI.shut[f.id]); }
+  PBODY.classList.toggle('onlyact', UI.onlyActive);
+  $('onlyact').checked = UI.onlyActive; $('noact').hidden = !UI.onlyActive || any;
+}
+function setSections(patch) { Object.assign(UI, patch); store.set('xpvj.ui', UI); syncSections(); }
+for (const f of FS_ORDER) f.addEventListener('click', e => { if (e.target.closest('legend')?.parentNode === f) setSections({ shut: { ...UI.shut, [f.id]: !UI.shut[f.id] } }); });
+$('collall').addEventListener('click', () => setSections({ shut: Object.fromEntries(FS_ORDER.map(f => [f.id, true])) }));
+$('expall').addEventListener('click', () => setSections({ shut: {} }));
+$('onlyact').addEventListener('change', e => setSections({ onlyActive: e.target.checked }));
 function mkUtil(k, i) {
   const u = UTILS[k];
   u.el = mk('div', 'xp-window xwin uwin', `<div class="xp-titlebar"><img class="icon" src="${AS(u.icon)}"><span class="xp-title">${u.title}</span>
@@ -1333,6 +1371,7 @@ function toggleStart() {
     <ul class="xp-sm-right"><li data-x="root"><img src="${AS('icon-computer')}">My Computer</li><li data-x="viz"><img src="${AS('icon-folder-open')}">Visualizations</li><li data-x="shows"><img src="${AS('icon-folder-open')}">My Shows</li>
     <li data-x="videos"><img src="${AS('icon-folder-pictures')}">My Videos</li><li data-x="music"><img src="${AS('icon-folder-music')}">My Music</li>
     <li data-x="cp"><img src="${AS('icon-settings')}">Control Panel</li><li data-a="mpk"><img src="${AS('icon-drive')}">MPK Mini Setup</li><li class="sep"></li>
+    <li data-a="screen"><img src="${AS('icon-network')}">${screenCap ? 'Stop screen share' : 'Share screen/tab…'}</li>
     <li data-a="aero"><img src="${AS('icon-internet')}">Go full Aero</li><li data-a="dolphin"><img src="${AS('icon-shield')}">Release a dolphin</li>
     <li data-a="panel"><img src="${AS('icon-logoff')}">${S.ctlMode === 'desktop' ? 'Use side panel' : 'Controls on desktop'}</li>
     <li data-a="ctlwin"><img src="${AS('icon-network')}">Controls in a second window</li></ul></div>
@@ -1344,7 +1383,7 @@ D.startmenu.addEventListener('click', e => {
   D.startmenu.hidden = true;
   const { u, x, a } = t.dataset;
   if (u) openUtil(u); else if (x) openExplorer(x);
-  else ({ mpk: openMpk, ctlwin: openCtlWin, aero: goAero, dolphin: () => ACT.dolphin(1), panel: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
+  else ({ mpk: openMpk, ctlwin: openCtlWin, screen: toggleScreen, aero: goAero, dolphin: () => ACT.dolphin(1), panel: () => setCtlMode(S.ctlMode === 'desktop' ? 'panel' : 'desktop'),
     manual: () => setManual(!S.manual), black: () => D.stage.classList.toggle('blackout') })[a]?.();
 });
 
@@ -1469,7 +1508,7 @@ function syncLoopUI() {
 
 // ---------- performance moves: held effects and set pieces, played from MIDI ----------
 // H flags are on while a key or pad is held. Everything here is driven from perfFrame / winFx / trailFrame.
-const H = { build: false, kill: false, strobe: false, freeze: false, smear: false, gravity: false, aval: false, inv: false };
+const H = { build: false, kill: false, strobe: false, freeze: false, smear: false, gravity: false, gravl: false, gravr: false, gravu: false, orbit: false, bounce: false, float: false, aval: false, inv: false };
 let buildAmt = 0, repeat = null, lastAct = null, forceFire = false, pendingScene = 0, perfStep = 0, trailLive = 0, solEnd = 0, formN = 0, booting = false, avals = [];
 const laters = [], later = (sec, fn) => laters.push({ t: T + sec, fn });
 // Trails (window smear, Solitaire win) are stamped onto a half-resolution canvas that sits just under the windows.
@@ -1573,16 +1612,48 @@ function perfFrame(dt) {
   }
   if (solEnd && (T > solEnd || wins.every(w => !w.sol || w.sol.done))) { solEnd = 0; wins.forEach(w => { if (w.sol) { w.sol = null; w.born = T; } }); }
 }
-// Where a window is drawn this frame: its layout rect, bent by build-up, gravity and the Solitaire bounce.
+// Held window motion, as an offset from the window's layout rect (state in w.ph).
+// Gravity (four directions, which add up; the joystick tilts it sideways) and Bounce are one simulation: the window
+// has a velocity and the desktop edges are walls. Orbit and Float fade in and out (ob, fl) so they start and end smoothly.
+function winPhys(w, dt) {
+  const r = w.cur, p = w.ph || (w.ph = { x: 0, y: 0, vx: 0, vy: 0, tilt: null, kicked: false, ob: 0, oa: 0, fl: 0, seed: rand(0, TAU) });
+  const grav = H.gravity || H.gravu || H.gravl || H.gravr;
+  if (grav || H.bounce) {
+    if (H.bounce && !p.kicked) { const a = (Math.floor(rand(0, 4)) + rand(0.25, 0.75)) * TAU / 4, v = rand(240, 380); p.vx += Math.cos(a) * v; p.vy += Math.sin(a) * v; }
+    // While a gravity is held the joystick steers it: pushed fully against the held direction, the windows fall the other way.
+    const gx = grav ? clamp((H.gravr ? 1 : 0) - (H.gravl ? 1 : 0) + midiBend * 1.5, -1, 1) : 0, gy = grav ? clamp((H.gravity ? 1 : 0) - (H.gravu ? 1 : 0) + (joyDn - joyUp) * 1.5, -1, 1) : 0;
+    p.vx = clamp(p.vx + gx * 2600 * dt, -2400, 2400); p.vy = clamp(p.vy + gy * 2600 * dt, -2400, 2400);
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    // Bounce keeps all its speed at a wall; gravity alone loses over half and comes to rest.
+    const hit = v => { if (grav && p.tilt == null) p.tilt = rand(-7, 7); return H.bounce ? -v : Math.abs(v) > 150 ? -v * 0.45 : 0; };
+    const x0 = Math.min(0, -r.x), x1 = Math.max(0, SW - r.x - r.w), y0 = Math.min(0, -r.y), y1 = Math.max(0, DH - r.y - r.h);
+    if (p.x <= x0 && p.vx <= 0) { p.x = x0; if (p.vx) p.vx = hit(p.vx); } else if (p.x >= x1 && p.vx >= 0) { p.x = x1; if (p.vx) p.vx = hit(p.vx); }
+    if (p.y <= y0 && p.vy <= 0) { p.y = y0; if (p.vy) p.vy = hit(p.vy); } else if (p.y >= y1 && p.vy >= 0) { p.y = y1; if (p.vy) p.vy = hit(p.vy); }
+  } else if (p.x || p.y) {
+    const k = Math.exp(-dt * 9); p.x *= k; p.y *= k; p.vx = p.vy = 0;
+    if (Math.hypot(p.x, p.y) < 0.5) { p.x = p.y = 0; p.tilt = null; }
+  }
+  p.kicked = H.bounce;
+  let x = p.x, y = p.y, rot = (p.tilt || 0) * Math.min(1, Math.hypot(p.x, p.y) / 120);
+  const fade = 1 - Math.exp(-dt * 6);
+  p.ob += ((H.orbit ? 1 : 0) - p.ob) * fade; p.fl += ((H.float ? 1 : 0) - p.fl) * fade;
+  if (H.orbit) p.oa += dt * TAU / (A.beatLen() * 8 || 4); // one lap every two bars
+  else if (p.ob < 0.003) p.ob = p.oa = 0;
+  if (p.ob) {
+    // An ellipse around the desktop centre, in half-screen units. The window starts from its own angle;
+    // windows stacked on the centre (one window, Nested layout) are spread around the ring instead.
+    const cx = r.x + r.w / 2 - SW / 2, cy = r.y + r.h / 2 - DH / 2, nx = cx / (SW / 2), ny = cy / (DH / 2), d = Math.hypot(nx, ny);
+    const a = (d < 0.05 ? wins.indexOf(w) / wins.length * TAU : Math.atan2(ny, nx)) + p.oa, rad = clamp(d, 0.3, 0.75);
+    x += (Math.cos(a) * rad * SW / 2 - cx) * p.ob; y += (Math.sin(a) * rad * DH / 2 - cy) * p.ob;
+  }
+  if (p.fl > 0.003) { x += Math.sin(T * 0.9 + p.seed) * 46 * p.fl; y += Math.cos(T * 0.7 + p.seed * 2.3) * 34 * p.fl; rot += Math.sin(T * 0.6 + p.seed * 1.7) * 7 * p.fl; }
+  return { x, y, rot };
+}
+// Where a window is drawn this frame: its layout rect, bent by build-up, the held motions above and the Solitaire bounce.
 function winFx(w, dt, sc) {
   const r = w.cur; let x = r.x, y = r.y, rot = 0;
   if (buildAmt > 0.001) { const k = buildAmt * 0.75; x = lerp(x, SW / 2 - r.w / 2, k); y = lerp(y, DH / 2 - r.h / 2, k); sc *= 1 - buildAmt * 0.55; }
-  if (H.gravity) {
-    const floor = Math.max(0, DH - r.y - r.h);
-    w.gv = (w.gv || 0) + 2600 * dt; w.gy = (w.gy || 0) + w.gv * dt;
-    if (w.gy >= floor) { w.gy = floor; w.gv = Math.abs(w.gv) > 150 ? -w.gv * 0.45 : 0; if (w.gt == null) w.gt = rand(-7, 7); }
-  } else if (w.gy) { w.gy *= Math.exp(-dt * 9); w.gv = 0; if (w.gy < 0.5) { w.gy = 0; w.gt = null; } }
-  if (w.gy) { y += w.gy; rot = (w.gt || 0) * Math.min(1, w.gy / 120); }
+  const ph = winPhys(w, dt); x += ph.x; y += ph.y; rot = ph.rot;
   const s = w.sol;
   if (s && T >= s.t0) {
     sc = 0.4;
@@ -1604,8 +1675,11 @@ function stampWin(w) {
   tg.strokeStyle = 'rgba(0,20,90,.9)'; tg.lineWidth = 1; tg.strokeRect(x + 0.5, y + 0.5, W - 1, Hh - 1);
 }
 function trailFrame(dt) {
-  if (H.smear || wins.some(w => w.sol && T >= w.sol.t0 && !w.sol.done)) {
+  // Smear and Solitaire stamps stay; Orbit trails (S.orbTrail) fade behind each window like a comet tail.
+  const hard = H.smear || wins.some(w => w.sol && T >= w.sol.t0 && !w.sol.done);
+  if (hard || (S.orbTrail && wins.some(w => w.ph && w.ph.ob > 0.02))) {
     trailLive = 1;
+    if (!hard) { tg.globalCompositeOperation = 'destination-out'; tg.fillStyle = `rgba(0,0,0,${(1 - Math.exp(-dt * 5)).toFixed(3)})`; tg.fillRect(0, 0, 640, 360); tg.globalCompositeOperation = 'source-over'; }
     for (const w of wins.filter(w => !w.min && w.disp).sort((a, b) => a.z - b.z)) stampWin(w);
   } else if (trailLive > 0) {
     trailLive -= dt * 1.3;
@@ -1648,6 +1722,9 @@ Object.assign(MT, {
   nwin: { label: 'Window count', knob: v => { const n = Math.round(v * 9); if (n !== S.nWin) setNWin(n); } },
 });
 for (const [k, [label, min, max]] of Object.entries(FXP)) MT['fx:' + k] = { label: 'Audio FX: ' + label, short: label, knob: v => setFx({ [k]: lerp(min, max, v), on: k === 'vol' ? S.fx.on : true }) };
+// The joystick's up/down axis (a CC each way, found with Detect in MPK Mini Setup) steers gravity; left/right is pitch bend.
+MT.tiltu = { label: 'Gravity tilt up', knob: v => { joyUp = v; joyDot(); } };
+MT.tiltd = { label: 'Gravity tilt down', knob: v => { joyDn = v; joyDot(); } };
 MT.fxon = { label: 'Audio effects on/off', short: 'Audio FX', trig: () => setFx({ on: !S.fx.on }) };
 // Performance targets. With an off function they are holds.
 const perf = (id, label, short, trig, off) => (MT[id] = { label: off ? label + ' (hold)' : label, short, trig, off, rec: true, g: 'perf' });
@@ -1657,7 +1734,12 @@ perf('repeat', 'Beat repeat: re-fire the last hit', 'Beat repeat', s => (repeat 
 perf('strobe', 'Strobe', 'Strobe', () => (H.strobe = true), () => (H.strobe = false));
 perf('freeze', 'Freeze frame', 'Freeze', () => (H.freeze = true), () => (H.freeze = false));
 perf('smear', 'Window smear', 'Smear', () => (H.smear = true), () => (H.smear = false));
-perf('gravity', 'Gravity', 'Gravity', () => (H.gravity = true), () => (H.gravity = false));
+perf('gravity', 'Gravity down: windows fall to the bottom', 'Gravity ↓', () => (H.gravity = true), () => (H.gravity = false));
+for (const [id, dir, arrow, edge] of [['gravl', 'left', '←', 'the left edge'], ['gravr', 'right', '→', 'the right edge'], ['gravu', 'up', '↑', 'the top']])
+  perf(id, `Gravity ${dir}: windows fall to ${edge}`, 'Gravity ' + arrow, () => (H[id] = true), () => (H[id] = false));
+perf('orbit', 'Orbit: windows circle the desktop, one lap every two bars', 'Orbit', () => (H.orbit = true), () => (H.orbit = false));
+perf('bounce', 'Bounce: windows ricochet off the screen edges', 'Bounce', () => (H.bounce = true), () => (H.bounce = false));
+perf('float', 'Float: windows drift and sway, weightless', 'Float', () => (H.float = true), () => (H.float = false));
 perf('bsod', 'Blue screen', 'Blue screen', () => takeover('bsod', 'bsod', BSOD), () => takeoff('bsod'));
 perf('aval', 'Error avalanche', 'Error avalanche', () => { H.aval = true; avals = []; }, endAvalanche);
 perf('hinv', 'Invert', 'Invert hold', () => (H.inv = true), () => (H.inv = false));
@@ -1682,7 +1764,7 @@ const PAD_DEF = ['act:layout', 'act:rotate', 'act:shuffle', 'act:focus', 'random
 const HI_DEF = ['build', 'strobe', 'kill', 'freeze', 'repeat', 'sol', 'smear', 'bsod', 'form', 'aval', 'bars', 'gravity', 'shut'];
 const KNOB_DEF = ['bias:wallHue', 'bias:titleHue', 'bias:camZoom', 'bias:vizSpeed', 'bias:vizGlitch', 'bias:crt', 'bubbles', 'cursors'];
 const NOTES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
-const SLOTS = { joy: { kind: 'joy', name: 'Joystick' } };
+const SLOTS = { joy: { kind: 'joy', name: 'Joystick' }, joyu: { kind: 'joyy', name: 'Joystick up', def: 'tiltu' }, joyd: { kind: 'joyy', name: 'Joystick down', def: 'tiltd' } };
 PAD_DEF.forEach((def, i) => (SLOTS['pad' + (i + 1)] = { kind: 'pad', n: i % 8 + 1, bank: i < 8 ? 'A' : 'B', name: `Pad ${i % 8 + 1} (bank ${i < 8 ? 'A' : 'B'})`, src: `n10:${36 + i}`, def }));
 KNOB_DEF.forEach((def, i) => (SLOTS['knob' + (i + 1)] = { kind: 'knob', n: i + 1, name: `Knob ${i + 1}`, src: `c1:${i + 1}`, def }));
 for (let i = 0; i < 25; i++) SLOTS['key' + i] = { kind: 'key', name: `${NOTES[i % 12]} key (${i < 12 ? 'low' : i < 24 ? 'high' : 'top'})`, def: i < 12 ? KEY_DEF[i] : HI_DEF[i - 12] };
@@ -1702,7 +1784,7 @@ function showNow() {
   return typeof S.wall === 'string' && S.wall.startsWith('show:') ? S.wall.slice(5) : null;
 }
 let srcBy = {};
-function midiIndex() { srcBy = {}; for (const id in SLOTS) { const k = SLOTS[id].src && slotSrc(id); if (k) srcBy[k] = id; } }
+function midiIndex() { srcBy = {}; for (const id in SLOTS) { const k = slotSrc(id); if (k) srcBy[k] = id; } }
 const ctlName = key => { const [, kind, ch, num] = key.match(/^(.)(\d+):(\d+)$/); return `ch${ch} ${kind === 'n' ? 'note' : 'CC'} ${num}`; };
 const ccPrev = {};
 function midiSay(text) { $('midilast').textContent = MPK.last = text; const e = MPK.el?.querySelector('.mpk-last'); if (e) e.textContent = text; }
@@ -1710,11 +1792,14 @@ function midiIn(kind, ch, num, v) {
   const key = `${kind}${ch}:${num}`;
   if (MPK.detect) {
     // key === lastDet: the knob that was just detected is still turning; it must not grab the next slot too
-    if (v === 0 || key === MPK.lastDet || (SLOTS[MPK.sel].kind === 'knob' && kind !== 'c')) return;
-    for (const id in SLOTS) if (id !== MPK.sel && SLOTS[id].src && slotSrc(id) === key) S.midi.src[id] = '';
-    S.midi.src[MPK.sel] = key; MPK.lastDet = key;
-    midiSay(`${SLOTS[MPK.sel].name} is ${ctlName(key)}`);
-    if (SLOTS[MPK.sel].n === 8) MPK.detect = false; /* end of the row of eight */ else MPK.sel = MPK.sel.replace(/\d+$/, d => +d + 1);
+    const ds = typeof MPK.detect === 'string' ? MPK.detect : MPK.sel, dk = SLOTS[ds].kind; // a string is one of the joystick's two slots
+    if (v === 0 || key === MPK.lastDet || (dk !== 'pad' && kind !== 'c')) return;
+    const sameAxis = dk === 'joyy' && slotSrc(ds === 'joyu' ? 'joyd' : 'joyu') === key; // the stick sends one CC for both ways
+    for (const id in SLOTS) if (id !== ds && slotSrc(id) === key) S.midi.src[id] = '';
+    S.midi.src[ds] = key; MPK.lastDet = key;
+    midiSay(sameAxis ? `The joystick sends ${ctlName(key)} for both up and down, so they can't be told apart. In Akai's MPK mini editor set Joystick Y to Dual CC with two different CC numbers, send the program to the MPK, then Detect both again.`
+      : `${SLOTS[ds].name} is ${ctlName(key)}`);
+    if (dk === 'joyy' || SLOTS[ds].n === 8) MPK.detect = false; /* end of the row of eight */ else MPK.sel = MPK.sel.replace(/\d+$/, d => +d + 1);
     midiIndex(); save(); renderMpk();
     return;
   }
@@ -1745,17 +1830,23 @@ function initMidi() {
   MIDI.on('note', (ch, num, v) => { noteEnv = Math.max(noteEnv, v); midiIn('n', ch, num, v); });
   MIDI.on('noteoff', (ch, num) => midiIn('n', ch, num, 0));
   MIDI.on('cc', (ch, num, v) => midiIn('c', ch, num, v));
-  MIDI.on('bend', (ch, v) => { midiBend = v; const d = MPK.open && MPK.el.querySelector('.mpk-joy i'); if (d) d.style.transform = `translateX(${(v * 15).toFixed(1)}px)`; });
+  MIDI.on('bend', (ch, v) => { midiBend = v; joyDot(); });
   MIDI.on('ports', syncMidiUI);
   midiIndex(); syncMidiUI(); MIDI.start();
 }
 
+function joyDot() { const d = MPK.open && MPK.el.querySelector('.mpk-joy i'); if (d) d.style.transform = `translate(${(midiBend * 15).toFixed(1)}px,${((joyDn - joyUp) * 15).toFixed(1)}px)`; }
 // MPK Mini Setup: a picture of the controller. Click a control to choose what it does; Detect teaches the app
 // which MIDI message a pad or knob sends (it depends on the program loaded on the MPK).
 const MPK = { el: null, rect: { x: 290, y: 70, w: 700, h: 462 }, open: false, sel: 'pad1', bank: 'A', detect: false, lastDet: '', vals: {}, last: 'Hit a pad, key or knob to see it here.' };
 function mpkInspector() {
   const id = MPK.sel, sl = SLOTS[id];
-  if (sl.kind === 'joy') return `<div class="row"><b>Joystick</b></div><div class="hint">Left/right sends pitch bend. It is a Modulation source: open Modulation and pick <b>bend</b> as the source of any parameter. How hard you hit keys and pads is the source <b>note</b>.</div>`;
+  if (sl.kind === 'joy') {
+    const axis = (ds, dir) => `<div class="row"><b>${dir}</b><span class="grow src">${slotSrc(ds) ? `listens to ${ctlName(slotSrc(ds))}` : 'not detected yet'}</span><button class="xp-button${MPK.detect === ds ? ' recording' : ''}" data-m="detect" data-ds="${ds}">${MPK.detect === ds ? '■ Stop' : 'Detect'}</button></div>`;
+    return `<div class="row"><b>Joystick</b><span class="grow src">steers gravity while a Gravity pad is held</span></div>${axis('joyu', 'Up')}${axis('joyd', 'Down')}
+      <div class="hint${MPK.detect ? ' det' : ''}">${MPK.detect ? `Now push the joystick <b>${MPK.detect === 'joyu' ? 'up' : 'down'}</b> only, as straight as you can.`
+      : 'Left/right sends pitch bend and needs no setup. It is also a Modulation source: pick <b>bend</b> as the source of any parameter. Up and down each send a CC that depends on the program loaded on the MPK: press Detect, then push the stick that way.'}</div>`;
+  }
   const src = sl.kind === 'key' ? '' : slotSrc(id) ? `listens to ${ctlName(slotSrc(id))}` : 'not detected yet';
   const sp = showPad(id), cur = ownTgt(id), opt = f => Object.entries(MT).filter(([, t]) => f(t)).map(([k, t]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(t.label)}</option>`).join('');
   const trig = `<optgroup label="Hits and actions">${opt(t => t.trig && !t.g)}</optgroup><optgroup label="Holds and set pieces">${opt(t => t.g === 'perf')}</optgroup><optgroup label="Scenes, windows, loops">${opt(t => t.g === 'sel')}</optgroup>`, knob = `<optgroup label="Knob parameters">${opt(t => t.knob)}</optgroup>`;
@@ -1801,6 +1892,7 @@ function renderMpk() {
 function mpkLive(slot, num, v) {
   if (!MPK.open || !slot) return;
   const sl = SLOTS[slot];
+  if (sl.kind === 'joyy') return; // the stick's dot is moved by joyDot
   if (sl.kind === 'pad' && sl.bank !== MPK.bank && v > 0) { MPK.bank = sl.bank; if (SLOTS[MPK.sel].kind === 'pad') MPK.sel = slot; renderMpk(); }
   if (sl.kind === 'knob') { MPK.vals[slot] = v; MPK.el.querySelector(`[data-slot="${slot}"] i`)?.style.setProperty('--v', v); return; }
   MPK.el.querySelector(`[data-slot="${slot}"]`)?.classList.toggle('on', v > 0);
@@ -1814,7 +1906,7 @@ function openMpk() {
     el.addEventListener('click', e => {
       const m = e.target.closest('[data-m]')?.dataset.m, bank = e.target.closest('[data-bank]')?.dataset.bank, slot = e.target.closest('[data-slot]')?.dataset.slot;
       if (m === 'close') { el.style.display = 'none'; MPK.open = false; MPK.detect = false; return; }
-      if (m === 'detect') { MPK.detect = !MPK.detect; MPK.lastDet = ''; }
+      if (m === 'detect') { MPK.detect = MPK.detect ? false : e.target.closest('[data-ds]')?.dataset.ds || true; MPK.lastDet = ''; }
       else if (m === 'test') { const t = MT[ownTgt(MPK.sel)]; t?.trig(1); if (t?.off) later(1.6, () => t.off()); }
       else if (m === 'def') { delete S.midi.src[MPK.sel]; delete S.midi.assign[MPK.sel]; midiIndex(); save(); }
       else if (m === 'reset') { S.midi = { src: {}, assign: {} }; MPK.detect = false; midiIndex(); save(); }
@@ -2011,6 +2103,7 @@ function buildExtras() {
   $('wa-hue').addEventListener('change', e => { S.wa.hue = e.target.checked; save(); });
   $('wa-reset').addEventListener('click', () => { S.wa = WA_DEF(); syncWa(); save(); });
   $('trailsc').addEventListener('change', e => { S.trails = e.target.checked; save(); });
+  $('orbtrailc').addEventListener('change', e => { S.orbTrail = e.target.checked; save(); });
   $('autoscene').addEventListener('change', e => {
     S.autoScene = +e.target.value; sceneBars = 0; save();
     const n = [1, 2, 3, 4, 5, 6].filter(i => store.get('xpvj.p' + i)).length;
@@ -2036,7 +2129,7 @@ function buildExtras() {
   });
 }
 // Pads that have nothing to act on right now are dimmed (still clickable), with the reason in the tooltip.
-const NEEDS_WIN = new Set(['smear', 'gravity', 'sol', 'act:pulse', 'act:focus', 'act:rotate', 'act:shuffle', 'act:step', 'act:glitch', 'act:stutter', 'act:maxi', 'act:roll']);
+const NEEDS_WIN = new Set(['smear', 'gravity', 'gravl', 'gravr', 'gravu', 'orbit', 'bounce', 'float', 'sol', 'act:pulse', 'act:focus', 'act:rotate', 'act:shuffle', 'act:step', 'act:glitch', 'act:stutter', 'act:maxi', 'act:roll']);
 function padIdle(id) {
   if (NEEDS_WIN.has(id) && !wins.some(w => !w.min)) return 'needs at least one open window (Windows count in Layout).';
   if (id === 'kill' && !Object.values(S.matrix).some(r => r.length) && !Object.values(S.mods).some(m => m.src !== 'none')) return 'mutes trigger rows and modulation, and this project has none.';
@@ -2053,7 +2146,7 @@ function syncPads() {
 function syncExtras() {
   setText(S.text);
   const ta = $('vjtext'); if (ta.value !== S.text && ta.ownerDocument.activeElement !== ta) ta.value = S.text;
-  $('trailsc').checked = !!S.trails; $('autoscene').value = S.autoScene;
+  $('trailsc').checked = !!S.trails; $('orbtrailc').checked = !!S.orbTrail; $('autoscene').value = S.autoScene;
   syncWa();
   if (!WALLS.includes(S.wall)) S.wall = 'bliss';
 }
