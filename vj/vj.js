@@ -521,7 +521,7 @@ function refreshExplorer() { if (EX.open) renderExplorer(); }
 
 function setManual(on) {
   S.manual = on; D.stage.classList.toggle('manual', on); syncUI(); save();
-  status(on ? 'Manual: your mouse drives the desktop. Auto cursors and layout changes are paused (M to switch back).' : 'Auto: cursors and layout changes are back.');
+  status(on ? 'Manual: your mouse drives the desktop. Auto cursors are paused; layouts still change on the bar (M to switch back).' : 'Auto: cursors are back.');
 }
 // Inline the cursor SVGs with explicit sizes so CSS can use them (the files have only a viewBox).
 async function loadCursors() {
@@ -754,7 +754,7 @@ const ACT = {
   stutter: () => { const seen = new Set(); for (const w of wins) { const m = mediaOf(w.content); if (m && !m.live && !seen.has(m)) { seen.add(m); m.el.currentTime = m.cue; } } },
 };
 SHOWS.host.acts(ACT);
-const lamps = {}, HOLD = new Set(['layout', 'rotate', 'shuffle', 'step', 'click', 'clone', 'hourglass']);
+const lamps = {}, HOLD = new Set(['rotate', 'shuffle', 'step', 'click', 'clone', 'hourglass']);
 function fire(trig, s = 1) {
   if (H.kill && !forceFire) return; // kill switch: only hits you play yourself get through
   for (const a of S.matrix[trig] || []) if (!(S.manual && HOLD.has(a))) ACT[a]?.(s);
